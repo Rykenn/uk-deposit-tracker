@@ -201,3 +201,16 @@ from gold.mrt_total_net_worth
 order by snapshot_date desc
 limit 3;
 ```
+
+---
+
+## Roadmap & Feature Specs
+
+Planned Mint-inspired features are documented as branch-ready specs in [`docs/specs/`](docs/specs/README.md):
+
+1. [Spec 01 — Sidebar Layout & Page Context Headers](docs/specs/01-sidebar-layout-and-page-headers.md) (`feat/sidebar-layout`)
+2. [Spec 02 — Searchable Transactions Ledger & Per-Transaction OLTP Overrides](docs/specs/02-transactions-ledger-and-overrides.md) (`feat/transactions-ledger`)
+3. [Spec 03 — Rollover Budgets (Sinking Funds) & Monthly Pacing](docs/specs/03-rollover-budgets-and-monthly-pacing.md) (`feat/rollover-budgets`)
+4. [Spec 04 — Recurring Bills Detector & Spending Alerts (dbt Gold Marts)](docs/specs/04-recurring-bills-and-spending-alerts.md) (`feat/recurring-bills-alerts`)
+5. [Spec 05 — Flexible Account Registry & Full Net Worth Tracker](docs/specs/05-flexible-accounts-and-net-worth.md) (`feat/flexible-accounts`)
+
