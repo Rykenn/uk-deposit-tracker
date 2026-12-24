@@ -9,7 +9,8 @@ with unioned as (
         payment_type,
         direction,
         amount_gbp,
-        currency
+        currency,
+        source_category
     from {{ ref('stg_starling') }}
 
     union all
@@ -24,7 +25,8 @@ with unioned as (
         payment_type,
         direction,
         amount_gbp,
-        currency
+        currency,
+        source_category
     from {{ ref('stg_amex') }}
 ),
 
@@ -65,10 +67,22 @@ categorised as (
         tx.amount_gbp,
         tx.currency,
         tx.transfer_tag,
-        coalesce(rules.category, 'uncategorised') as category,
+        case
+            when tx.amount_gbp > 0
+                 and (
+                     coalesce(rules.category, 'uncategorised') = 'income'
+                     or tx.payment_type in ('DIRECT_CREDIT', 'NOSTRO_DEPOSIT')
+                     or (tx.source_system = 'starling' and tx.source_category = 'INCOME')
+                 )
+                then 'income'
+            else coalesce(rules.category, 'uncategorised')
+        end as category,
         case
             when tx.amount_gbp < 0 then 'expense'
-            when coalesce(rules.category, 'uncategorised') = 'income' then 'income'
+            when coalesce(rules.category, 'uncategorised') = 'income'
+                 or tx.payment_type in ('DIRECT_CREDIT', 'NOSTRO_DEPOSIT')
+                 or (tx.source_system = 'starling' and tx.source_category = 'INCOME')
+                then 'income'
             else 'refund_or_credit'
         end as cashflow_type
     from active_cashflow as tx

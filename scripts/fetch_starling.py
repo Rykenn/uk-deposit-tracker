@@ -138,20 +138,31 @@ def fetch_and_save(
     raw_items = client.get_settled_transactions(account_uid, min_date=from_date, max_date=to_date)
     normalized = [normalize_feed_item(item) for item in raw_items]
 
-    balance = client.get_balance(account_uid)
-    spaces = client.get_spaces(account_uid)
-
     output_dir.mkdir(parents=True, exist_ok=True)
     tx_path = output_dir / "starling_transactions.json"
     with tx_path.open("w", encoding="utf-8") as fh:
         json.dump(normalized, fh, indent=2)
-
-    summary_path = output_dir / "starling_account_summary.json"
-    with summary_path.open("w", encoding="utf-8") as fh:
-        json.dump({"balance": balance, "spaces": spaces}, fh, indent=2)
-
     print(f"Saved {len(normalized)} Starling settled transactions -> {tx_path}")
-    print(f"Saved Starling balance & spaces snapshot -> {summary_path}")
+
+    summary: dict[str, Any] = {}
+    for label, fetcher in (
+        ("balance", lambda: client.get_balance(account_uid)),
+        ("spaces", lambda: client.get_spaces(account_uid)),
+    ):
+        try:
+            summary[label] = fetcher()
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else "unknown"
+            print(
+                f"Warning: skipping optional Starling '{label}' endpoint (HTTP {status} - check PAT scope).",
+                file=sys.stderr,
+            )
+
+    if summary:
+        summary_path = output_dir / "starling_account_summary.json"
+        with summary_path.open("w", encoding="utf-8") as fh:
+            json.dump(summary, fh, indent=2)
+        print(f"Saved Starling summary ({', '.join(summary.keys())}) -> {summary_path}")
 
 
 def main() -> None:
