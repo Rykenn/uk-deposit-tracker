@@ -1,0 +1,40 @@
+name: "uk_deposit_tracker"
+version: "1.0.0"
+config-version: 2
+
+profile: "uk_deposit_tracker"
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+vars:
+  # Switch to '../data/private' (or set DBT_DATA_DIR env var) for real exports
+  data_dir: "{{ env_var('DBT_DATA_DIR', '../data/demo') }}"
+  deposit_target_1_gbp: 35000.00
+  deposit_target_2_gbp: 63750.00
+  uk_lisa_annual_allowance_gbp: 4000.00
+  uk_isa_annual_allowance_gbp: 20000.00
+
+seeds:
+  uk_deposit_tracker:
+    +schema: seeds
+
+models:
+  uk_deposit_tracker:
+    bronze:
+      +schema: bronze
+      +materialized: table
+    silver:
+      +schema: silver
+      +materialized: table
+    gold:
+      +schema: gold
+      +materialized: table

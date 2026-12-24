@@ -1,0 +1,35 @@
+version: 2
+
+models:
+  - name: raw_starling_transactions
+    description: "Raw Starling Bank settled transactions loaded directly from JSON into DuckDB bronze layer."
+    columns:
+      - name: feed_item_uid
+        tests:
+          - unique
+          - not_null
+      - name: transaction_time
+        tests:
+          - not_null
+      - name: amount_minor_units
+        tests:
+          - not_null
+      - name: direction
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["IN", "OUT"]
+
+  - name: raw_amex_transactions
+    description: "Raw UK American Express CSV transactions loaded as strings into DuckDB bronze layer."
+    columns:
+      - name: raw_date
+        tests:
+          - not_null
+      - name: raw_description
+        tests:
+          - not_null
+      - name: raw_amount
+        tests:
+          - not_null

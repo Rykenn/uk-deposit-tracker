@@ -1,0 +1,84 @@
+with unioned as (
+    select
+        transaction_id,
+        source_system,
+        transaction_date,
+        transaction_timestamp,
+        merchant_name,
+        reference,
+        payment_type,
+        direction,
+        amount_gbp,
+        currency
+    from {{ ref('stg_starling') }}
+
+    union all
+
+    select
+        transaction_id,
+        source_system,
+        transaction_date,
+        transaction_timestamp,
+        merchant_name,
+        reference,
+        payment_type,
+        direction,
+        amount_gbp,
+        currency
+    from {{ ref('stg_amex') }}
+),
+
+tagged as (
+    select
+        *,
+        {{ classify_transfer('source_system', 'merchant_name', 'reference', 'payment_type') }} as transfer_tag
+    from unioned
+),
+
+active_cashflow as (
+    -- Explicitly exclude Amex bill repayments, internal Savings Space transfers,
+    -- Tembo LISA transfers, and Trading 212 ISA transfers so they appear in
+    -- gold.fct_monthly_transfers rather than inflating monthly spending.
+    select *
+    from tagged
+    where transfer_tag not in (
+        'amex_bill_repayment',
+        'amex_payment_credit',
+        'internal_space_transfer',
+        'tembo_transfer',
+        'trading212_transfer'
+    )
+),
+
+categorised as (
+    select
+        tx.transaction_id,
+        tx.source_system,
+        tx.transaction_date,
+        cast(date_trunc('month', tx.transaction_date) as date) as month_start,
+        {{ uk_tax_year('tx.transaction_date') }} as uk_tax_year,
+        tx.transaction_timestamp,
+        tx.merchant_name,
+        tx.reference,
+        tx.payment_type,
+        tx.direction,
+        tx.amount_gbp,
+        tx.currency,
+        tx.transfer_tag,
+        coalesce(rules.category, 'uncategorised') as category,
+        case
+            when tx.amount_gbp < 0 then 'expense'
+            when coalesce(rules.category, 'uncategorised') = 'income' then 'income'
+            else 'refund_or_credit'
+        end as cashflow_type
+    from active_cashflow as tx
+    left join {{ ref('category_rules') }} as rules
+        on lower(tx.merchant_name) like '%' || lower(rules.keyword) || '%'
+        or lower(tx.reference) like '%' || lower(rules.keyword) || '%'
+    qualify row_number() over (
+        partition by tx.transaction_id
+        order by coalesce(rules.priority, 9999) asc, length(coalesce(rules.keyword, '')) desc
+    ) = 1
+)
+
+select * from categorised

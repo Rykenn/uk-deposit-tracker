@@ -1,0 +1,96 @@
+version: 2
+
+models:
+  - name: fct_monthly_cashflow
+    description: "Monthly active cashflow fact table excluding Amex bill repayments, internal Savings Space transfers, Tembo, and Trading 212 transfers."
+    columns:
+      - name: month_start
+        tests:
+          - unique
+          - not_null
+      - name: total_income_gbp
+        tests:
+          - not_null
+      - name: net_spending_gbp
+        tests:
+          - not_null
+      - name: net_cashflow_gbp
+        tests:
+          - not_null
+
+  - name: fct_monthly_transfers
+    description: "Monthly Starling transfers to Amex (bill repayments), Tembo (LISA), Trading 212 (Cash & S&S ISA), and internal Savings Spaces."
+    columns:
+      - name: month_start
+        tests:
+          - not_null
+      - name: uk_tax_year
+        tests:
+          - not_null
+      - name: transfer_tag
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - amex_bill_repayment
+                  - internal_space_transfer
+                  - tembo_transfer
+                  - trading212_transfer
+      - name: transfer_destination
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - amex
+                  - tembo_lisa
+                  - t212_cash_isa
+                  - t212_stocks_isa
+                  - t212_isa
+                  - starling_savings_space
+
+  - name: mrt_house_deposit_tracker
+    description: "House deposit tracker summing only deposit-eligible accounts (Tembo LISA + T212 Cash ISA) vs £35,000 and £63,750 targets, plus UK tax-year (6 Apr - 5 Apr) £4,000 LISA and £20,000 ISA allowance tracking."
+    columns:
+      - name: snapshot_date
+        tests:
+          - unique
+          - not_null
+      - name: house_deposit_balance_gbp
+        tests:
+          - not_null
+      - name: lisa_allowance_remaining_gbp
+        tests:
+          - not_null
+      - name: total_isa_allowance_remaining_gbp
+        tests:
+          - not_null
+
+  - name: mrt_house_deposit_velocity
+    description: "Tracks cumulative house deposit savings, rolling 3m/6m deposit velocity, and projected target completion dates for £35,000 and £63,750."
+    columns:
+      - name: snapshot_date
+        tests:
+          - unique
+          - not_null
+      - name: cumulative_deposit_savings_gbp
+        tests:
+          - not_null
+
+  - name: mrt_total_net_worth
+    description: "Total net worth mart splitting balances into house_deposit_fund (eligible ISAs/LISA) vs long_term_investments (T212 Stocks & Shares ISA)."
+    columns:
+      - name: snapshot_date
+        tests:
+          - unique
+          - not_null
+      - name: house_deposit_fund_gbp
+        tests:
+          - not_null
+      - name: long_term_investments_gbp
+        tests:
+          - not_null
+      - name: total_net_worth_gbp
+        tests:
+          - not_null

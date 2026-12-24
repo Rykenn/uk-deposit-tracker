@@ -1,0 +1,7 @@
+uk_deposit_tracker:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "../data/uk_deposit_tracker.duckdb"
+      threads: 4

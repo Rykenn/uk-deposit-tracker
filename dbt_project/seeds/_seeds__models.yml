@@ -1,0 +1,70 @@
+version: 2
+
+seeds:
+  - name: category_rules
+    description: "UK merchant keyword-to-category mapping rules applied in the silver layer."
+    config:
+      column_types:
+        keyword: varchar
+        category: varchar
+        priority: integer
+    columns:
+      - name: keyword
+        tests:
+          - unique
+          - not_null
+      - name: category
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - groceries
+                  - transport
+                  - dining
+                  - track/gym
+                  - subscriptions
+                  - housing_bills
+                  - income
+                  - shopping
+      - name: priority
+        tests:
+          - not_null
+
+  - name: account_snapshots
+    description: "Monthly end-of-month balance snapshots across UK ISA/LISA accounts separating house deposit funds from long-term investments."
+    config:
+      column_types:
+        snapshot_date: date
+        account_name: varchar
+        account_type: varchar
+        is_house_deposit_eligible: boolean
+        balance_gbp: decimal(12, 2)
+    columns:
+      - name: snapshot_date
+        tests:
+          - not_null
+      - name: account_name
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - tembo_lisa
+                  - t212_cash_isa
+                  - t212_stocks_isa
+      - name: account_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - LISA
+                  - Cash ISA
+                  - Stocks & Shares ISA
+      - name: is_house_deposit_eligible
+        tests:
+          - not_null
+      - name: balance_gbp
+        tests:
+          - not_null

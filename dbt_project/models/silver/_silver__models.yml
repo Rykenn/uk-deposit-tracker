@@ -1,0 +1,129 @@
+version: 2
+
+models:
+  - name: stg_starling
+    description: "Cleaned and typed Starling Bank settled transactions (expenses negative, inflows positive)."
+    columns:
+      - name: transaction_id
+        tests:
+          - unique
+          - not_null
+      - name: source_system
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["starling"]
+      - name: transaction_date
+        tests:
+          - not_null
+      - name: amount_gbp
+        tests:
+          - not_null
+
+  - name: stg_amex
+    description: "Cleaned UK Amex transactions with signs flipped so charges are negative and refunds/payments are positive."
+    columns:
+      - name: transaction_id
+        tests:
+          - unique
+          - not_null
+      - name: source_system
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["amex"]
+      - name: transaction_date
+        tests:
+          - not_null
+      - name: raw_amount_gbp
+        tests:
+          - not_null
+      - name: amount_gbp
+        tests:
+          - not_null
+      - name: amex_sign_check
+        description: "Validation flag ensuring every Amex charge sign was inverted correctly."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["valid"]
+
+  - name: stg_account_snapshots
+    description: "Typed monthly ISA and LISA balance snapshots with UK tax year enrichment."
+    columns:
+      - name: snapshot_date
+        tests:
+          - not_null
+      - name: account_name
+        tests:
+          - not_null
+      - name: is_house_deposit_eligible
+        tests:
+          - not_null
+      - name: balance_gbp
+        tests:
+          - not_null
+
+  - name: int_unified_transactions
+    description: "Unified active cashflow ledger across Starling and Amex excluding Amex repayments, internal Savings Space transfers, Tembo transfers, and Trading 212 transfers."
+    columns:
+      - name: transaction_id
+        tests:
+          - unique
+          - not_null
+      - name: source_system
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["starling", "amex"]
+      - name: transaction_date
+        tests:
+          - not_null
+      - name: amount_gbp
+        tests:
+          - not_null
+      - name: transfer_tag
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["none"]
+      - name: category
+        tests:
+          - not_null
+
+  - name: int_transfers
+    description: "Explicitly tagged non-spending transfers (Starling -> Amex, Tembo, Trading 212, internal Savings Spaces, plus Amex credit legs)."
+    columns:
+      - name: transaction_id
+        tests:
+          - unique
+          - not_null
+      - name: transfer_tag
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - amex_bill_repayment
+                  - amex_payment_credit
+                  - internal_space_transfer
+                  - tembo_transfer
+                  - trading212_transfer
+      - name: transfer_destination
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - amex
+                  - amex_credit_leg
+                  - tembo_lisa
+                  - t212_cash_isa
+                  - t212_stocks_isa
+                  - t212_isa
+                  - starling_savings_space

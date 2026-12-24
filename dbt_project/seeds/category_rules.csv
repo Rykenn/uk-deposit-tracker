@@ -1,0 +1,43 @@
+keyword,category,priority
+tesco,groceries,10
+sainsbury,groceries,10
+waitrose,groceries,10
+aldi,groceries,10
+lidl,groceries,10
+m&s simply food,groceries,10
+ocado,groceries,10
+tfl,transport,20
+trainline,transport,20
+uber,transport,20
+national rail,transport,20
+lner,transport,20
+dishoom,dining,30
+nando,dining,30
+pret a manger,dining,30
+greggs,dining,30
+gails bakery,dining,30
+wagamama,dining,30
+franco manca,dining,30
+honest burgers,dining,30
+puregym,track/gym,40
+third space,track/gym,40
+gymbox,track/gym,40
+track,track/gym,40
+athletics,track/gym,40
+runthrough,track/gym,40
+spotify,subscriptions,50
+netflix,subscriptions,50
+amazon prime,subscriptions,50
+icloud,subscriptions,50
+chatgpt,subscriptions,50
+openrent,housing_bills,60
+rent,housing_bills,60
+council tax,housing_bills,60
+octopus energy,housing_bills,60
+hyperoptic,housing_bills,60
+voxi,housing_bills,60
+payroll,income,70
+amazon.co.uk,shopping,80
+boots,shopping,80
+uniqlo,shopping,80
+waterstones,shopping,80

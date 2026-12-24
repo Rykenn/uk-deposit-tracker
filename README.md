@@ -1,0 +1,183 @@
+# uk-deposit-tracker
+
+A local-first **Personal Finance Lakehouse** built with **Python 3.14**, **uv**, **DuckDB**, and **dbt 2.0 (`dbt-oss`)** to track UK active spending, ISA/LISA tax-year allowances, total net worth, and house deposit velocity — designed to be showcased publicly with **zero real personal data**.
+
+> **dbt 2.0 Note:** dbt 2.0 (`dbt-oss`, the Apache 2.0 open-source Rust engine succeeding legacy `dbt-core` 1.x) ships with a **built-in DuckDB adapter** via ADBC, so no separate `dbt-duckdb` plugin is required.
+
+---
+
+## Architecture
+
+```text
+  Starling Bank API v2 (JSON)      UK Amex CSV Export           Monthly Snapshots & Rules
+  [scripts/fetch_starling.py]      [data/private/*.csv]         [dbt_project/seeds/*.csv]
+  or synthetic demo generator              │                             │
+  [scripts/generate_demo_data.py]          │                             │
+               │                           │                             │
+               ▼                           ▼                             ▼
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │ BRONZE (DuckDB raw tables)                                                       │
+  │   bronze.raw_starling_transactions     bronze.raw_amex_transactions              │
+  └────────────────────────────────────────┬─────────────────────────────────────────┘
+                                           ▼
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │ SILVER (Cleaned, normalized & classified)                                        │
+  │   silver.stg_starling                  silver.stg_amex (sign-flipped: -expense)  │
+  │   silver.stg_account_snapshots         silver.int_transfers (tagged outflows)    │
+  │   silver.int_unified_transactions      (active spending only; excludes transfers)│
+  └────────────────────────────────────────┬─────────────────────────────────────────┘
+                                           ▼
+  ┌──────────────────────────────────────────────────────────────────────────────────┐
+  │ GOLD (Analytics & Marts)                                                         │
+  │   gold.fct_monthly_cashflow            gold.fct_monthly_transfers                │
+  │   gold.mrt_house_deposit_tracker       gold.mrt_house_deposit_velocity           │
+  │   gold.mrt_total_net_worth                                                       │
+  └──────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Key Design Principles
+
+1. **Privacy by Default**: Real Starling/Amex files live in `data/private/`, which is git-ignored (`data/private/*`). Local DuckDB files (`*.duckdb`) and `.env` secrets are also git-ignored. By default, dbt reads from deterministic synthetic data in `data/demo/`.
+2. **Sign Normalization**: UK American Express CSV exports record charges as positive numbers and payments/refunds as negative numbers. `silver.stg_amex` flips Amex signs (`-1 * raw_amount_gbp`) so expenses are consistently negative across Starling and Amex, verified by both schema (`accepted_values`) and singular dbt tests.
+3. **Transfer Isolation (Zero Double-Counting)**: `silver.int_unified_transactions` explicitly tags and excludes:
+   - Starling → **Amex** bill repayments (plus the matching Amex `PAYMENT RECEIVED` credit leg)
+   - Starling internal **Savings Space** transfers
+   - Starling → **Tembo** (Lifetime ISA contributions)
+   - Starling → **Trading 212** (Cash ISA & Stocks & Shares ISA contributions)
+
+   Instead of inflating monthly spending in `gold.fct_monthly_cashflow`, those movements are routed to `gold.fct_monthly_transfers`.
+4. **House Deposit vs. Long-Term Investments Separation**: Monthly balance snapshots (`dbt_project/seeds/account_snapshots.csv`) tag each account with `is_house_deposit_eligible`:
+   - `tembo_lisa` (`LISA`, eligible = `true`)
+   - `t212_cash_isa` (`Cash ISA`, eligible = `true`)
+   - `t212_stocks_isa` (`Stocks & Shares ISA`, eligible = `false`)
+
+   `gold.mrt_house_deposit_tracker` and `gold.mrt_house_deposit_velocity` only count eligible deposit funds against the **£35,000** and **£63,750** targets, while `gold.mrt_total_net_worth` reports the full split between `house_deposit_fund_gbp` and `long_term_investments_gbp`.
+5. **UK Tax-Year Allowance Tracking (6 April – 5 April)**: A reusable macro (`uk_tax_year`) assigns exact UK tax years (`YYYY/YY`) down to the transaction date, tracking remaining **£4,000 LISA** and **£20,000 total ISA** allowances for each snapshot.
+
+---
+
+## Project Structure
+
+```text
+uk-deposit-tracker/
+├── .env.example                           # Environment variable template (STARLING_PAT, DBT_DATA_DIR)
+├── .gitignore                             # Ignores data/private/*, *.duckdb, .env, dbt target/
+├── .python-version                        # Pinned Python 3.14 managed automatically by uv
+├── pyproject.toml                         # uv project configuration (dbt-oss 2.0, duckdb, requests)
+├── uv.lock                                # Reproducible uv dependency lockfile
+├── data/
+│   ├── demo/                              # Synthetic UK demo data (safe for public showcase)
+│   └── private/                           # Git-ignored folder for real Starling/Amex exports
+├── scripts/
+│   ├── generate_demo_data.py              # Generates 12 months of synthetic UK Starling + Amex data
+│   └── fetch_starling.py                  # Read-only Starling API v2 client using STARLING_PAT
+└── dbt_project/
+    ├── dbt_project.yml                    # dbt 2.0 medallion configuration & target variables
+    ├── profiles.yml                       # Local DuckDB connection profile (native dbt 2.0 adapter)
+    ├── macros/
+    │   ├── classify_transfer.sql          # Single-source-of-truth transfer tagging rules
+    │   ├── generate_schema_name.sql       # Clean bronze / silver / gold / seeds schema naming
+    │   └── uk_tax_year.sql                # Exact UK tax year (6 Apr - 5 Apr) macro
+    ├── seeds/
+    │   ├── category_rules.csv             # UK merchant keyword-to-category mapping
+    │   ├── account_snapshots.csv          # Monthly ISA/LISA balance snapshots
+    │   └── _seeds__models.yml             # Seed schema types & data quality tests
+    ├── models/
+    │   ├── bronze/                        # Raw CSV/JSON ingestion into DuckDB tables
+    │   ├── silver/                        # Staging, sign normalization, transfer & cashflow models
+    │   └── gold/                          # Monthly facts & house deposit / net worth marts
+    └── tests/                             # Singular data quality assertions
+```
+
+---
+
+## Quickstart (Demo Mode — Zero Personal Data)
+
+### 1. Provision Python 3.14 and install dependencies with `uv`
+
+Install [`uv`](https://docs.astral.sh/uv/getting-started/installation/) if you don't already have it, then sync the environment (this automatically downloads Python 3.14 per `.python-version`, creates `.venv`, and installs `dbt-oss` 2.0 and `duckdb`):
+
+```bash
+uv sync
+```
+
+### 2. Generate 12 months of synthetic UK transactions
+
+```bash
+uv run python scripts/generate_demo_data.py
+```
+
+This creates deterministic synthetic files in `data/demo/`:
+- `data/demo/starling_transactions.json`
+- `data/demo/amex_transactions.csv`
+
+### 3. Run the dbt 2.0 + DuckDB medallion pipeline
+
+```bash
+cd dbt_project
+uv run dbt seed --profiles-dir .
+uv run dbt run --profiles-dir .
+uv run dbt test --profiles-dir .
+```
+
+---
+
+## Switching to Your Real Private Data
+
+1. Copy `.env.example` to `.env` and set a **read-only** Starling Bank Personal Access Token (`STARLING_PAT`) from [developer.starlingbank.com](https://developer.starlingbank.com/) with scopes `account:read`, `balance:read`, `transaction:read`, and `savings-goal:read`.
+2. Pull your settled Starling transactions into the git-ignored `data/private/` directory:
+   ```bash
+   uv run python scripts/fetch_starling.py --from-date 2026-01-01 --to-date 2026-12-31
+   ```
+3. Export your UK Amex CSV statement(s) to `data/private/*amex*.csv` (e.g. `data/private/2026_amex_transactions.csv`) and record your real ISA/LISA balances in `data/private/account_snapshots.csv`.
+4. Run dbt pointed at `data/private`:
+   ```bash
+   cd dbt_project
+   uv run dbt run --profiles-dir . --vars '{"data_dir": "../data/private"}'
+   uv run dbt test --profiles-dir . --vars '{"data_dir": "../data/private"}'
+   ```
+
+---
+
+## Data Quality Tests
+
+Running `dbt test --profiles-dir .` executes schema and singular tests across all layers:
+
+- **Uniqueness & Completeness**: `unique` and `not_null` on `transaction_id`, `snapshot_date`, `month_start`, and `amount_gbp` across bronze, silver, and gold models.
+- **Amex Sign-Flip Verification**:
+  - Schema test: `accepted_values` on `stg_amex.amex_sign_check` (`["valid"]`).
+  - Singular test: `assert_amex_charges_are_negative.sql` confirms every positive raw Amex charge becomes negative (`amount_gbp = -1 * raw_amount_gbp`).
+- **Transfer Leakage Protection**: `assert_no_excluded_transfers_in_unified.sql` verifies zero Amex repayments, internal Savings Space transfers, Tembo transfers, or Trading 212 transfers enter `silver.int_unified_transactions`.
+- **Deposit Eligibility Integrity**: `assert_deposit_tracker_excludes_ineligible_accounts.sql` ensures `gold.mrt_house_deposit_tracker` strictly sums `is_house_deposit_eligible = true` accounts.
+- **UK ISA/LISA Allowance Bounds**: `assert_isa_allowances_within_bounds.sql` verifies remaining £4,000 LISA and £20,000 ISA allowances remain within valid statutory limits.
+
+---
+
+## Example DuckDB Queries
+
+```sql
+-- Latest House Deposit Progress & Remaining UK Tax-Year Allowances
+select
+    snapshot_date,
+    uk_tax_year,
+    house_deposit_balance_gbp,
+    pct_to_35k,
+    pct_to_63750,
+    lisa_allowance_remaining_gbp,
+    total_isa_allowance_remaining_gbp
+from gold.mrt_house_deposit_tracker
+order by snapshot_date desc
+limit 3;
+
+-- Total Net Worth Split: House Deposit Fund vs. Long-Term Investments
+select
+    snapshot_date,
+    house_deposit_fund_gbp,
+    long_term_investments_gbp,
+    total_net_worth_gbp,
+    house_deposit_share_pct,
+    long_term_investments_share_pct
+from gold.mrt_total_net_worth
+order by snapshot_date desc
+limit 3;
+```
