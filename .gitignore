@@ -2,9 +2,14 @@
 data/private/*
 !data/private/.gitkeep
 
-# Local DuckDB database & dbt artifacts
+# Local DuckDB (OLAP) & SQLite (OLTP) databases and dbt artifacts
 *.duckdb
 *.duckdb.wal
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 dbt_project/target/
 dbt_project/dbt_packages/
 dbt_project/logs/

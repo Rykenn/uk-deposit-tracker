@@ -6,36 +6,42 @@ A local-first **Personal Finance Lakehouse** built with **Python 3.14**, **uv**,
 
 ---
 
-## Architecture
+## Architecture (Hybrid OLAP Lakehouse + OLTP Operational Store)
+
+Designed as a local-first mirror of a production **Databricks Apps + Lakebase (OLTP) on top of Lakehouse (OLAP)** architecture:
 
 ```text
-  Starling Bank API v2 (JSON)      UK Amex CSV Export           Monthly Snapshots & Rules
-  [scripts/fetch_starling.py]      [data/private/*.csv]         [dbt_project/seeds/*.csv]
-  or synthetic demo generator              │                             │
-  [scripts/generate_demo_data.py]          │                             │
-               │                           │                             │
-               ▼                           ▼                             ▼
-  ┌──────────────────────────────────────────────────────────────────────────────────┐
-  │ BRONZE (DuckDB raw tables)                                                       │
-  │   bronze.raw_starling_transactions     bronze.raw_amex_transactions              │
-  └────────────────────────────────────────┬─────────────────────────────────────────┘
-                                           ▼
-  ┌──────────────────────────────────────────────────────────────────────────────────┐
-  │ SILVER (Cleaned, normalized & classified)                                        │
-  │   silver.stg_starling                  silver.stg_amex (sign-flipped: -expense)  │
-  │   silver.stg_account_snapshots         silver.int_transfers (tagged outflows)    │
-  │   silver.int_unified_transactions      (active spending only; excludes transfers)│
-  └────────────────────────────────────────┬─────────────────────────────────────────┘
-                                           ▼
-  ┌──────────────────────────────────────────────────────────────────────────────────┐
-  │ GOLD (Analytics & Marts)                                                         │
-  │   gold.fct_monthly_cashflow            gold.fct_monthly_transfers                │
-  │   gold.mrt_house_deposit_tracker       gold.mrt_house_deposit_velocity           │
-  │   gold.mrt_total_net_worth                                                       │
-  └──────────────────────────────────────────────────────────────────────────────────┘
+  BATCH ELT (OLAP — DuckDB + dbt 2.0)                  INTERACTIVE APP STATE (OLTP — SQLite)
+  ───────────────────────────────────                  ─────────────────────────────────────
+  Starling Bank API v2 (JSON)  +  UK Amex CSV          Budgets, Custom Categories, Multi-Property
+  [scripts/fetch_starling.py]     [data/private/]      Goals, Merchant Rules, Live Balance Snapshots
+               │                         │                               │
+               ▼                         ▼                               ▼
+  ┌───────────────────────────────────────────────┐    ┌─────────────────────────────────────────┐
+  │ BRONZE  raw_starling_transactions             │    │ SQLite OLTP Store                       │
+  │         raw_amex_transactions                 │    │ data/{mode}/app_oltp.db (WAL mode)      │
+  ├───────────────────────────────────────────────┤    │   app_categories   app_budgets          │
+  │ SILVER  stg_starling, stg_amex (sign-flipped) │    │   app_goals        app_category_rules   │
+  │         stg_account_snapshots, int_transfers  │    │   app_account_snapshots                 │
+  │         int_unified_transactions              │    └────────────────────┬────────────────────┘
+  ├───────────────────────────────────────────────┤                         │
+  │ GOLD    fct_monthly_cashflow                  │                         │ (<5ms ACID writes;
+  │         fct_monthly_transfers                 │                         │  flushed to dbt on
+  │         mrt_house_deposit_tracker / _velocity │                         │  batch ELT runs)
+  │         mrt_total_net_worth                   │                         │
+  └──────────────────────┬────────────────────────┘                         │
+                         │ (READ_ONLY attach)                               │ (live temp-table overlay)
+                         └────────────────────────┬─────────────────────────┘
+                                                  ▼
+                         ┌──────────────────────────────────────────────────┐
+                         │ PyHAT Serving App (FastAPI + HTMX + Alpine.js)   │
+                         │ Hybrid DuckDB in-memory serving query (<10ms)    │
+                         └──────────────────────────────────────────────────┘
 ```
 
 ### Key Design Principles
+
+0. **Clean OLTP vs. OLAP Separation**: Interactive UI writes (editing budgets, creating custom categories, adding property goals, mapping merchant rules, logging live balances) commit in `<5ms` to **SQLite (`app_oltp.db`)** and overlay the read-only DuckDB Lakehouse live at query time — never blocking UI clicks on a batch dbt subprocess. **dbt 2.0** runs strictly at the batch ELT boundary (Starling API sync, Amex CSV upload, CLI, or explicit batch materialization) to build canonical Bronze/Silver/Gold tables and enforce all 83 data quality contracts.
 
 1. **Privacy by Default**: Real Starling/Amex files live in `data/private/`, which is git-ignored (`data/private/*`). Local DuckDB files (`*.duckdb`) and `.env` secrets are also git-ignored. By default, dbt reads from deterministic synthetic data in `data/demo/`.
 2. **Sign Normalization**: UK American Express CSV exports record charges as positive numbers and payments/refunds as negative numbers. `silver.stg_amex` flips Amex signs (`-1 * raw_amount_gbp`) so expenses are consistently negative across Starling and Amex, verified by both schema (`accepted_values`) and singular dbt tests.

@@ -139,8 +139,7 @@
       <div class="pb-3 border-b border-neutral-100">
         <h3 class="text-sm font-semibold text-ink">Category rules &amp; uncategorised merchants</h3>
         <p class="text-xs text-neutral-500 mt-0.5">
-          Amex <code>Fuel</code> &amp; <code>Parking</code> categories automatically route to <code>transport</code> (even at supermarkets like Sainsbury's). Custom rules save to
-          <code>data/{{ mode }}/custom_category_rules.csv</code> and rebuild dbt.
+          Amex <code>Fuel</code> &amp; <code>Parking</code> route to <code>transport</code> automatically. Rules save instantly to SQLite OLTP (<code>app_oltp.db</code>) and overlay the DuckDB warehouse live.
         </p>
       </div>
 

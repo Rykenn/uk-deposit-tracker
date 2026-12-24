@@ -182,8 +182,8 @@ def add_goal(
     if not parsed_tiers:
         parsed_tiers = [10.0, 15.0]
 
-    goals = services.load_goals(mode)
-    goals.append(
+    services.add_goal(
+        mode,
         {
             "id": str(uuid.uuid4())[:8],
             "label": label.strip() or f"£{property_price_gbp:,.0f} Property",
@@ -192,11 +192,11 @@ def add_goal(
             "estimated_fees_gbp": float(estimated_fees_gbp),
             "include_uk_ftb_sdlt": include_uk_ftb_sdlt is not None,
             "post_exchange_buffer_gbp": float(post_exchange_buffer_gbp),
-        }
+        },
     )
-    services.save_goals(mode, goals)
 
     ctx = services.get_dashboard_data(mode)
+    goals = services.load_goals(mode)
     start_bal = float(starting_balance) if starting_balance is not None else ctx["current_deposit_gbp"]
     monthly_rate = float(monthly_contribution) if monthly_contribution is not None else ctx["default_monthly_savings"]
     lisa_on = str(include_lisa_bonus).lower() in ("true", "1", "yes", "on")
@@ -234,8 +234,8 @@ def delete_goal(
     data_mode: str | None = Cookie(default=None),
 ):
     mode = _resolve_mode(data_mode)
-    goals = [g for g in services.load_goals(mode) if g.get("id") != goal_id]
-    services.save_goals(mode, goals)
+    services.delete_goal(mode, goal_id)
+    goals = services.load_goals(mode)
 
     ctx = services.get_dashboard_data(mode)
     start_bal = float(starting_balance) if starting_balance is not None else ctx["current_deposit_gbp"]
