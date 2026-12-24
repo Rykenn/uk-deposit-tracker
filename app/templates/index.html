@@ -10,446 +10,681 @@
 } | tojson }}
 </script>
 
+{% set next_milestone = namespace(label=None, target=None, remaining=None) %}
+{% for g in goals %}
+  {% for t in g.tiers %}
+    {% if not t.is_reached and next_milestone.label is none %}
+      {% set next_milestone.label = g.label ~ ' (' ~ ("%.0f" | format(t.deposit_pct)) ~ '%)' %}
+      {% set next_milestone.target = t.total_cash_needed_gbp %}
+      {% set next_milestone.remaining = t.remaining_gbp %}
+    {% endif %}
+  {% endfor %}
+{% endfor %}
+
+{% set total_active_tx = namespace(count=0) %}
+{% for src in source_counts %}
+  {% set total_active_tx.count = total_active_tx.count + src.tx_count %}
+{% endfor %}
+
 <div
   x-data="depositApp()"
   x-init="init()"
   @refresh-goals.window="updateForecast(false)"
-  class="min-h-screen flex flex-col"
+  @navigate-tab.window="setTab($event.detail)"
+  class="min-h-screen flex bg-canvas"
 >
-  <!-- Flat Editorial Header -->
-  <header class="sticky top-0 z-30 bg-white border-b border-neutral-200">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="h-14 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-6">
-          <a href="#overview" @click.prevent="setTab('overview')" class="text-sm font-semibold tracking-tight text-ink">
-            Deposit Tracker
-          </a>
+  <!-- Mobile Drawer Backdrop -->
+  <div
+    x-show="mobileNavOpen"
+    x-cloak
+    @click="mobileNavOpen = false"
+    class="fixed inset-0 z-40 bg-ink/30 backdrop-blur-[1px] md:hidden"
+  ></div>
 
-          <!-- Desktop Underline Tabs -->
-          <nav class="hidden md:flex items-center gap-5 h-14">
+  <!-- Responsive Left Sidebar (Single DOM instance for desktop + mobile drawer) -->
+  <aside
+    :class="mobileNavOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'"
+    class="fixed inset-y-0 left-0 z-50 w-56 bg-white border-r border-neutral-200 flex flex-col justify-between transition-transform duration-150 ease-out"
+  >
+    <!-- Top: Brand + Primary Navigation -->
+    <div>
+      <div class="h-14 px-4 flex items-center justify-between border-b border-neutral-100">
+        <a href="#overview" @click.prevent="setTab('overview')" class="block">
+          <div class="text-sm font-semibold tracking-tight text-ink leading-tight">Deposit Tracker</div>
+          <div class="text-[11px] text-neutral-400">UK FY {{ latest_deposit.uk_tax_year or '2026/27' }}</div>
+        </a>
+        <button
+          type="button"
+          @click="mobileNavOpen = false"
+          class="md:hidden text-neutral-400 hover:text-ink p-1"
+          aria-label="Close navigation"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="p-3 space-y-0.5" aria-label="Main navigation">
+        <button
+          type="button"
+          @click="setTab('overview')"
+          :class="tab === 'overview' ? 'bg-neutral-100 text-ink font-medium' : 'text-neutral-600 hover:bg-neutral-50 hover:text-ink'"
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs transition relative"
+        >
+          <span x-show="tab === 'overview'" class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-forest-700"></span>
+          <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-10h8V3h-8v8z" />
+          </svg>
+          <span>Overview</span>
+        </button>
+
+        <button
+          type="button"
+          @click="setTab('transactions')"
+          :class="tab === 'transactions' ? 'bg-neutral-100 text-ink font-medium' : 'text-neutral-600 hover:bg-neutral-50 hover:text-ink'"
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs transition relative"
+        >
+          <span x-show="tab === 'transactions'" class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-forest-700"></span>
+          <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+          <span>Transactions</span>
+        </button>
+
+        <button
+          type="button"
+          @click="setTab('budgeting')"
+          :class="tab === 'budgeting' ? 'bg-neutral-100 text-ink font-medium' : 'text-neutral-600 hover:bg-neutral-50 hover:text-ink'"
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs transition relative"
+        >
+          <span x-show="tab === 'budgeting'" class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-forest-700"></span>
+          <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
+          </svg>
+          <span>Budgeting</span>
+        </button>
+
+        <button
+          type="button"
+          @click="setTab('goals')"
+          :class="tab === 'goals' ? 'bg-neutral-100 text-ink font-medium' : 'text-neutral-600 hover:bg-neutral-50 hover:text-ink'"
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs transition relative"
+        >
+          <span x-show="tab === 'goals'" class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-forest-700"></span>
+          <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6" />
+          </svg>
+          <span>Goals &amp; Forecast</span>
+        </button>
+
+        <button
+          type="button"
+          @click="setTab('data')"
+          :class="tab === 'data' ? 'bg-neutral-100 text-ink font-medium' : 'text-neutral-600 hover:bg-neutral-50 hover:text-ink'"
+          class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs transition relative"
+        >
+          <span x-show="tab === 'data'" class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-forest-700"></span>
+          <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+          </svg>
+          <span>Data &amp; Sync</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Bottom Sidebar Footer: Dataset Toggle & Live OLTP Sync Status -->
+    <div class="p-3 border-t border-neutral-100 space-y-2.5">
+      {% include "partials/sync_badge.html" %}
+
+      <div>
+        <div class="text-[10px] font-medium uppercase tracking-wider text-neutral-400 px-1 mb-1">Dataset</div>
+        <div class="grid {{ 'grid-cols-2' if has_private else 'grid-cols-1' }} gap-0.5 rounded-md border border-neutral-200 bg-neutral-50 p-0.5">
+          <form method="post" action="/mode/demo">
             <button
-              type="button"
-              @click="setTab('overview')"
-              :class="tab === 'overview' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
-              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
-            >Overview</button>
+              type="submit"
+              class="w-full py-1 rounded text-[11px] font-medium transition {{ 'bg-white text-ink shadow-sm' if mode == 'demo' else 'text-neutral-500 hover:text-ink' }}"
+            >Demo</button>
+          </form>
+          {% if has_private %}
+          <form method="post" action="/mode/private">
             <button
-              type="button"
-              @click="setTab('goals')"
-              :class="tab === 'goals' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
-              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
-            >Goals &amp; Forecast</button>
-            <button
-              type="button"
-              @click="setTab('budgeting')"
-              :class="tab === 'budgeting' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
-              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
-            >Budgeting</button>
-            <button
-              type="button"
-              @click="setTab('data')"
-              :class="tab === 'data' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
-              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
-            >Data &amp; Sync</button>
-          </nav>
+              type="submit"
+              class="w-full py-1 rounded text-[11px] font-medium transition {{ 'bg-white text-forest-700 shadow-sm' if mode == 'private' else 'text-neutral-500 hover:text-ink' }}"
+            >Private</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content Area -->
+  <div class="flex-1 md:pl-56 flex flex-col min-w-0">
+    <!-- Mobile Top Header -->
+    <header class="md:hidden sticky top-0 z-30 h-13 bg-white border-b border-neutral-200 px-4 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <button
+          type="button"
+          @click="mobileNavOpen = true"
+          class="p-1.5 -ml-1.5 rounded-md text-neutral-600 hover:bg-neutral-100"
+          aria-label="Open navigation"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <span class="text-sm font-semibold text-ink">Deposit Tracker</span>
+      </div>
+      <span class="text-[11px] font-medium px-2 py-0.5 rounded border {{ 'bg-forest-50 text-forest-700 border-forest-100' if mode == 'private' else 'bg-neutral-100 text-neutral-600 border-neutral-200' }} capitalize">
+        {{ mode }}
+      </span>
+    </header>
+
+    <!-- Page Body -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <!-- Global HTMX Status Area -->
+      <div id="global-sync-status"></div>
+
+      <!-- ================================================================ -->
+      <!-- PAGE 1: OVERVIEW (KPI Cards Live Here Only)                      -->
+      <!-- ================================================================ -->
+      <section x-show="tab === 'overview'" x-cloak class="space-y-6">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Overview</h1>
+            <p class="text-xs text-neutral-500 mt-0.5">Active cashflow, UK ISA allowances, and deposit progress at a glance.</p>
+          </div>
+          <span class="text-xs text-neutral-400 tabular-nums">Latest snapshot {{ latest_deposit.snapshot_date or '—' }}</span>
         </div>
 
-        <!-- Mode Toggle -->
-        <div class="flex items-center gap-1.5 text-xs">
-          <span class="hidden sm:inline text-neutral-400 mr-1">Dataset:</span>
-          <div class="inline-flex rounded-md border border-neutral-200 bg-neutral-50 p-0.5">
-            <form method="post" action="/mode/demo">
-              <button
-                type="submit"
-                class="px-2.5 py-1 rounded text-xs font-medium transition {{ 'bg-white text-ink shadow-sm' if mode == 'demo' else 'text-neutral-500 hover:text-ink' }}"
-              >Demo</button>
-            </form>
-            {% if has_private %}
-            <form method="post" action="/mode/private">
-              <button
-                type="submit"
-                class="px-2.5 py-1 rounded text-xs font-medium transition {{ 'bg-white text-forest-700 shadow-sm' if mode == 'private' else 'text-neutral-500 hover:text-ink' }}"
-              >Private</button>
-            </form>
+        <!-- Overview-only KPI Strip -->
+        {% include "partials/kpi_cards.html" %}
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
+            <div class="mb-3">
+              <h2 class="text-sm font-semibold text-ink">Monthly cashflow</h2>
+              <p class="text-xs text-neutral-500">Active income vs. spending (excludes Amex repayments, Tembo, T212, and Spaces)</p>
+            </div>
+            <div class="h-64">
+              <canvas id="cashflowChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white border border-neutral-200 rounded-lg p-5">
+            <div class="flex items-baseline justify-between">
+              <h2 class="text-sm font-semibold text-ink">Spending breakdown</h2>
+              <button type="button" @click="setTab('budgeting')" class="text-[11px] text-neutral-500 hover:text-ink">Budgets →</button>
+            </div>
+            <p class="text-xs text-neutral-500 mb-3">YTD active expenses (click slice to review)</p>
+            <div class="h-64 flex items-center justify-center">
+              <canvas id="categoryChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
+            <h2 class="text-sm font-semibold text-ink">Net worth breakdown</h2>
+            <p class="text-xs text-neutral-500 mb-3">Deposit-eligible balances vs. long-term S&amp;S ISA</p>
+            <div class="h-56">
+              <canvas id="netWorthChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white border border-neutral-200 rounded-lg p-5">
+            <h2 class="text-sm font-semibold text-ink">Transfers (excluded from spend)</h2>
+            <p class="text-xs text-neutral-500 mb-3">Tracked separately in <code>fct_monthly_transfers</code></p>
+            <div class="divide-y divide-neutral-100 text-xs tabular-nums">
+              {% for dest, stats in transfer_summary.items() %}
+              <div class="py-2.5 flex items-center justify-between">
+                <div>
+                  <div class="font-medium text-ink">{{ dest }}</div>
+                  <div class="text-neutral-400">{{ stats.count }} transfers · In {{ stats.inflow | gbp(0) }}</div>
+                </div>
+                <div class="text-right">
+                  <div class="font-semibold text-ink">Out {{ stats.outflow | gbp(0) }}</div>
+                  <div class="text-neutral-400">Net {{ stats.net | gbp(0) }}</div>
+                </div>
+              </div>
+              {% else %}
+              <div class="py-4 text-neutral-400">No transfers recorded.</div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Recent Transactions Preview -->
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <div class="flex items-baseline justify-between mb-3">
+            <h2 class="text-sm font-semibold text-ink">Recent transactions</h2>
+            <button type="button" @click="setTab('transactions')" class="text-xs font-medium text-neutral-500 hover:text-ink transition">
+              View ledger →
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs tabular-nums">
+              <thead class="text-neutral-500 border-b border-neutral-200">
+                <tr>
+                  <th class="py-2 pr-3 font-medium">Date</th>
+                  <th class="py-2 pr-3 font-medium">Account</th>
+                  <th class="py-2 pr-3 font-medium">Merchant</th>
+                  <th class="py-2 pr-3 font-medium">Category</th>
+                  <th class="py-2 text-right font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100">
+                {% for tx in recent_transactions[:10] %}
+                <tr class="hover:bg-neutral-50">
+                  <td class="py-2 pr-3 text-neutral-500">{{ tx.transaction_date }}</td>
+                  <td class="py-2 pr-3 text-neutral-500 capitalize">{{ tx.source_system }}</td>
+                  <td class="py-2 pr-3 font-medium text-ink">{{ tx.merchant_name }}</td>
+                  <td class="py-2 pr-3">
+                    <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
+                  </td>
+                  <td class="py-2 text-right font-medium {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
+                    {{ tx.amount_gbp | gbp(2) }}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- PAGE 2: TRANSACTIONS (Focused Ledger Header — Ready for Spec 02) -->
+      <!-- ================================================================ -->
+      <section x-show="tab === 'transactions'" x-cloak class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3 pb-4 border-b border-neutral-200">
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Transactions</h1>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              Unified Starling &amp; Amex active ledger ({{ total_active_tx.count }} transactions). Live search, filters, and per-transaction overrides arrive in Spec 02.
+            </p>
+          </div>
+          <div class="flex items-center gap-4 text-xs tabular-nums">
+            <div>
+              <span class="text-neutral-400">YTD In</span>
+              <span class="ml-1 font-semibold text-forest-700">{{ ytd.income | gbp(0) }}</span>
+            </div>
+            <div>
+              <span class="text-neutral-400">YTD Active Out</span>
+              <span class="ml-1 font-semibold text-ink">{{ ytd.spending | gbp(0) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <div class="flex items-baseline justify-between mb-3">
+            <h2 class="text-sm font-semibold text-ink">Latest 30 active transactions</h2>
+            <button type="button" @click="setTab('budgeting')" class="text-xs text-neutral-500 hover:text-ink">
+              Manage category rules →
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs tabular-nums">
+              <thead class="text-neutral-500 border-b border-neutral-200">
+                <tr>
+                  <th class="py-2 pr-3 font-medium">Date</th>
+                  <th class="py-2 pr-3 font-medium">Account</th>
+                  <th class="py-2 pr-3 font-medium">Merchant</th>
+                  <th class="py-2 pr-3 font-medium">Category</th>
+                  <th class="py-2 text-right font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100">
+                {% for tx in recent_transactions %}
+                <tr class="hover:bg-neutral-50">
+                  <td class="py-2 pr-3 text-neutral-500">{{ tx.transaction_date }}</td>
+                  <td class="py-2 pr-3 text-neutral-500 capitalize">{{ tx.source_system }}</td>
+                  <td class="py-2 pr-3 font-medium text-ink">{{ tx.merchant_name }}</td>
+                  <td class="py-2 pr-3">
+                    <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
+                  </td>
+                  <td class="py-2 text-right font-medium {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
+                    {{ tx.amount_gbp | gbp(2) }}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- PAGE 3: BUDGETING & CATEGORY RULES (Focused Context Header)      -->
+      <!-- ================================================================ -->
+      <section x-show="tab === 'budgeting'" x-cloak class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3 pb-4 border-b border-neutral-200">
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Budgeting &amp; Rules</h1>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              Set monthly category limits, create custom categories, and map merchants in real time via SQLite OLTP.
+            </p>
+          </div>
+          <div class="flex items-center gap-5 text-xs tabular-nums">
+            <div>
+              <div class="text-[11px] text-neutral-400">Monthly budget</div>
+              <div class="font-semibold text-ink">{{ budget_totals.budget | gbp(0) }}</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-400">3m avg spend</div>
+              <div class="font-semibold text-ink">{{ budget_totals.avg_3m | gbp(0) }}</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-400">Monthly headroom</div>
+              <div class="font-semibold {{ 'text-forest-700' if budget_totals.variance >= 0 else 'text-red-700' }}">
+                {{ budget_totals.variance | gbp(0) }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {% include "partials/budget_panel.html" %}
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- PAGE 4: GOALS & TIME-HORIZON FORECASTER (Focused Context Header) -->
+      <!-- ================================================================ -->
+      <section x-show="tab === 'goals'" x-cloak class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3 pb-4 border-b border-neutral-200">
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Goals &amp; Forecast</h1>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              Project savings over any timeframe and compare multi-tier house deposit scenarios side by side.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-5 text-xs tabular-nums">
+            <div>
+              <div class="text-[11px] text-neutral-400">Eligible deposit fund</div>
+              <div class="font-semibold text-forest-700">{{ current_deposit_gbp | gbp(2) }}</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-400">Total net worth</div>
+              <div class="font-semibold text-ink">{{ current_net_worth_gbp | gbp(2) }}</div>
+            </div>
+            {% if next_milestone.label %}
+            <div>
+              <div class="text-[11px] text-neutral-400">Next milestone</div>
+              <div class="font-semibold text-ink">{{ next_milestone.label }} · {{ next_milestone.remaining | gbp(0) }} left</div>
+            </div>
             {% endif %}
           </div>
         </div>
-      </div>
 
-      <!-- Mobile Tabs -->
-      <nav class="md:hidden flex items-center gap-4 border-t border-neutral-100 overflow-x-auto">
-        <button type="button" @click="setTab('overview')" :class="tab === 'overview' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Overview</button>
-        <button type="button" @click="setTab('goals')" :class="tab === 'goals' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Goals &amp; Forecast</button>
-        <button type="button" @click="setTab('budgeting')" :class="tab === 'budgeting' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Budgeting</button>
-        <button type="button" @click="setTab('data')" :class="tab === 'data' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Data &amp; Sync</button>
-      </nav>
-    </div>
-  </header>
-
-  <!-- Workspace -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-    <!-- Top KPI Strip -->
-    {% include "partials/kpi_cards.html" %}
-
-    <!-- Global HTMX Status Area -->
-    <div id="global-sync-status"></div>
-
-    <!-- ================================================================ -->
-    <!-- TAB 1: OVERVIEW                                                  -->
-    <!-- ================================================================ -->
-    <section x-show="tab === 'overview'" x-cloak class="space-y-5">
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
-          <div class="mb-3">
-            <h2 class="text-sm font-semibold text-ink">Monthly cashflow</h2>
-            <p class="text-xs text-neutral-500">Active income vs. spending (excludes Amex repayments, Tembo, T212, and Spaces)</p>
-          </div>
-          <div class="h-64">
-            <canvas id="cashflowChart"></canvas>
-          </div>
-        </div>
-
+        <!-- Time-Horizon Savings Forecaster -->
         <div class="bg-white border border-neutral-200 rounded-lg p-5">
-          <h2 class="text-sm font-semibold text-ink">Spending breakdown</h2>
-          <p class="text-xs text-neutral-500 mb-3">YTD active expenses by category</p>
-          <div class="h-64 flex items-center justify-center">
-            <canvas id="categoryChart"></canvas>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
-          <h2 class="text-sm font-semibold text-ink">Net worth breakdown</h2>
-          <p class="text-xs text-neutral-500 mb-3">Deposit-eligible balances vs. long-term S&amp;S ISA</p>
-          <div class="h-56">
-            <canvas id="netWorthChart"></canvas>
-          </div>
-        </div>
-
-        <div class="bg-white border border-neutral-200 rounded-lg p-5">
-          <h2 class="text-sm font-semibold text-ink">Transfers (excluded from spend)</h2>
-          <p class="text-xs text-neutral-500 mb-3">Tracked separately in <code>fct_monthly_transfers</code></p>
-          <div class="divide-y divide-neutral-100 text-xs tabular-nums">
-            {% for dest, stats in transfer_summary.items() %}
-            <div class="py-2.5 flex items-center justify-between">
-              <div>
-                <div class="font-medium text-ink">{{ dest }}</div>
-                <div class="text-neutral-400">{{ stats.count }} transfers · In {{ stats.inflow | gbp(0) }}</div>
-              </div>
-              <div class="text-right">
-                <div class="font-semibold text-ink">Out {{ stats.outflow | gbp(0) }}</div>
-                <div class="text-neutral-400">Net {{ stats.net | gbp(0) }}</div>
-              </div>
-            </div>
-            {% else %}
-            <div class="py-4 text-neutral-400">No transfers recorded.</div>
-            {% endfor %}
-          </div>
-        </div>
-      </div>
-
-      <!-- Recent Active Transactions -->
-      <div class="bg-white border border-neutral-200 rounded-lg p-5">
-        <div class="flex items-baseline justify-between mb-3">
-          <h2 class="text-sm font-semibold text-ink">Recent transactions</h2>
-          <span class="text-xs text-neutral-400">Latest 30 active entries</span>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs tabular-nums">
-            <thead class="text-neutral-500 border-b border-neutral-200">
-              <tr>
-                <th class="py-2 pr-3 font-medium">Date</th>
-                <th class="py-2 pr-3 font-medium">Account</th>
-                <th class="py-2 pr-3 font-medium">Merchant</th>
-                <th class="py-2 pr-3 font-medium">Category</th>
-                <th class="py-2 text-right font-medium">Amount</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-neutral-100">
-              {% for tx in recent_transactions %}
-              <tr class="hover:bg-neutral-50">
-                <td class="py-2 pr-3 text-neutral-500">{{ tx.transaction_date }}</td>
-                <td class="py-2 pr-3 text-neutral-500 capitalize">{{ tx.source_system }}</td>
-                <td class="py-2 pr-3 font-medium text-ink">{{ tx.merchant_name }}</td>
-                <td class="py-2 pr-3">
-                  <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
-                </td>
-                <td class="py-2 text-right font-medium {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
-                  {{ tx.amount_gbp | gbp(2) }}
-                </td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ================================================================ -->
-    <!-- TAB 2: GOALS & TIME-HORIZON FORECASTER                           -->
-    <!-- ================================================================ -->
-    <section x-show="tab === 'goals'" x-cloak class="space-y-5">
-      <!-- Time-Horizon Savings Forecaster -->
-      <div class="bg-white border border-neutral-200 rounded-lg p-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-neutral-100">
-          <div>
-            <h2 class="text-sm font-semibold text-ink">Time-horizon savings projection</h2>
-            <p class="text-xs text-neutral-500 mt-0.5">
-              See what you'll accumulate over any timeframe independent of a fixed goal, with your property targets overlaid.
-            </p>
-          </div>
-          <div class="flex items-center gap-2 text-xs">
-            <button
-              type="button"
-              @click="sim.starting = startingDeposit; updateForecast()"
-              class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
-            >Deposit fund</button>
-            <button
-              type="button"
-              @click="sim.starting = startingNetWorth; updateForecast()"
-              class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
-            >Total net worth</button>
-          </div>
-        </div>
-
-        <!-- Controls -->
-        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div>
-            <label class="block text-xs font-medium text-neutral-600 mb-1">Starting balance (£)</label>
-            <input
-              type="number"
-              x-model.number="sim.starting"
-              @input.debounce.200ms="updateForecast()"
-              step="500"
-              min="0"
-              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
-            />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-neutral-600 mb-1">
-              Monthly saving: <strong class="text-ink tabular-nums" x-text="'£' + Number(sim.monthly).toLocaleString() + '/mo'"></strong>
-            </label>
-            <input
-              type="range"
-              x-model.number="sim.monthly"
-              @input.debounce.120ms="updateForecast()"
-              min="100"
-              max="3500"
-              step="50"
-              class="w-full accent-forest-700 mt-2"
-            />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-neutral-600 mb-1">
-              Horizon: <strong class="text-ink tabular-nums" x-text="sim.months + ' mo (' + (sim.months / 12).toFixed(1) + ' yr)'"></strong>
-            </label>
-            <input
-              type="range"
-              x-model.number="sim.months"
-              @input.debounce.120ms="updateForecast()"
-              min="6"
-              max="84"
-              step="3"
-              class="w-full accent-neutral-800 mt-2"
-            />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-neutral-600 mb-1">Est. AER (%)</label>
-            <input
-              type="number"
-              x-model.number="sim.aer"
-              @input.debounce.200ms="updateForecast()"
-              min="0"
-              max="12"
-              step="0.25"
-              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
-            />
-          </div>
-          <div class="flex items-end pb-1.5">
-            <label class="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer">
-              <input
-                type="checkbox"
-                x-model="sim.lisaBonus"
-                @change="updateForecast()"
-                class="rounded border-neutral-300 accent-forest-700"
-              />
-              Include 25% LISA bonus
-            </label>
-          </div>
-        </div>
-
-        <!-- Projection Summary Strip -->
-        <div class="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 py-3.5 px-4 rounded-md bg-neutral-50 border border-neutral-200/80 tabular-nums">
-          <div>
-            <div class="text-[11px] text-neutral-500" x-text="'Projected (' + forecast.ending_date + ')'"></div>
-            <div class="text-xl font-semibold text-forest-700 mt-0.5" x-text="fmtGbp(forecast.ending_balance_gbp)"></div>
-          </div>
-          <div>
-            <div class="text-[11px] text-neutral-500">Contributions</div>
-            <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_contributed_gbp)"></div>
-          </div>
-          <div>
-            <div class="text-[11px] text-neutral-500">Est. interest</div>
-            <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_interest_gbp)"></div>
-          </div>
-          <div>
-            <div class="text-[11px] text-neutral-500">LISA bonus</div>
-            <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_lisa_bonus_gbp)"></div>
-          </div>
-        </div>
-
-        <!-- Chart + Milestones -->
-        <div class="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div class="lg:col-span-2 h-72">
-            <canvas id="forecastChart"></canvas>
-          </div>
-          <div class="border border-neutral-200 rounded-md p-3.5 overflow-y-auto max-h-72">
-            <div class="text-xs font-semibold text-ink pb-2 border-b border-neutral-100">Milestone ETAs at this pace</div>
-            <div class="divide-y divide-neutral-100 text-xs tabular-nums">
-              <template x-for="m in forecast.milestones" :key="m.label">
-                <div class="py-2 flex items-center justify-between gap-2">
-                  <div>
-                    <div class="font-medium text-ink" x-text="m.label"></div>
-                    <div class="text-[11px] text-neutral-400" x-text="'Total ' + fmtGbp(m.target_gbp)"></div>
-                  </div>
-                  <span
-                    :class="m.is_reached ? 'text-forest-700 font-semibold' : 'text-neutral-700 font-medium'"
-                    class="text-[11px] whitespace-nowrap"
-                    x-text="m.is_reached ? 'Reached' : (m.months_needed !== null ? m.months_needed + ' mo · ' + m.eta_label : m.eta_label)"
-                  ></span>
-                </div>
-              </template>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Multi-Property Goal Scenarios -->
-      {% include "partials/goals_panel.html" %}
-    </section>
-
-    <!-- ================================================================ -->
-    <!-- TAB 3: BUDGETING & CATEGORY RULES                                -->
-    <!-- ================================================================ -->
-    <section x-show="tab === 'budgeting'" x-cloak>
-      {% include "partials/budget_panel.html" %}
-    </section>
-
-    <!-- ================================================================ -->
-    <!-- TAB 4: DATA CONTROLS, STARLING SYNC & AMEX UPLOAD                -->
-    <!-- ================================================================ -->
-    <section x-show="tab === 'data'" x-cloak class="space-y-5">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <!-- Starling Sync & Batch ELT -->
-        <div class="bg-white border border-neutral-200 rounded-lg p-5">
-          <div class="flex items-start justify-between gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-neutral-100">
             <div>
-              <h3 class="text-sm font-semibold text-ink">Batch ELT: Starling sync &amp; dbt 2.0</h3>
+              <h2 class="text-sm font-semibold text-ink">Time-horizon savings projection</h2>
               <p class="text-xs text-neutral-500 mt-0.5">
-                Pulls settled transactions from Starling API v2 into git-ignored <code>data/private/</code>, flushes SQLite OLTP rules &amp; snapshots to dbt inputs, and materializes Bronze → Silver → Gold with 83 tests.
+                See what you'll accumulate over any timeframe independent of a fixed goal, with your property targets overlaid.
               </p>
             </div>
-            {% include "partials/sync_badge.html" %}
-          </div>
-
-          <form
-            hx-post="/actions/sync-starling"
-            hx-target="#global-sync-status"
-            hx-swap="innerHTML"
-            class="mt-4 space-y-3"
-          >
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-neutral-600 mb-1">From</label>
-                <input
-                  type="date"
-                  name="from_date"
-                  value="2026-01-01"
-                  required
-                  class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
-                />
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-neutral-600 mb-1">To</label>
-                <input
-                  type="date"
-                  name="to_date"
-                  value="{{ today }}"
-                  required
-                  class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
-                />
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="submit"
-                class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-4 py-2 transition"
-              >
-                Sync Starling &amp; rebuild
-              </button>
+            <div class="flex items-center gap-2 text-xs">
               <button
                 type="button"
-                hx-post="/actions/rebuild-dbt"
-                hx-target="#global-sync-status"
-                hx-swap="innerHTML"
-                class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink font-medium text-xs px-3.5 py-2 transition"
-              >
-                Rebuild dbt only
-              </button>
-              <span class="htmx-indicator text-xs text-neutral-500">Running...</span>
-            </div>
-          </form>
-        </div>
-
-        <!-- Upload Amex CSV -->
-        <div class="bg-white border border-neutral-200 rounded-lg p-5">
-          <h3 class="text-sm font-semibold text-ink">Import Amex CSV</h3>
-          <p class="text-xs text-neutral-500 mt-0.5">
-            Upload a UK Amex statement export. Saved locally in git-ignored <code>data/private/</code> and ingested into DuckDB.
-          </p>
-
-          <form
-            hx-post="/actions/upload-amex"
-            hx-encoding="multipart/form-data"
-            hx-target="#global-sync-status"
-            hx-swap="innerHTML"
-            class="mt-4 space-y-3"
-          >
-            <input
-              type="file"
-              name="amex_file"
-              accept=".csv"
-              required
-              class="block w-full text-xs text-neutral-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-neutral-300 file:text-xs file:font-medium file:bg-neutral-50 file:text-ink hover:file:bg-neutral-100 border border-neutral-300 rounded-md p-1.5"
-            />
-            <div class="flex items-center justify-between pt-1">
-              <span class="htmx-indicator text-xs text-neutral-500">Uploading &amp; rebuilding...</span>
+                @click="sim.starting = startingDeposit; updateForecast()"
+                class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
+              >Deposit fund</button>
               <button
-                type="submit"
-                class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-4 py-2 transition"
-              >
-                Upload &amp; rebuild
-              </button>
+                type="button"
+                @click="sim.starting = startingNetWorth; updateForecast()"
+                class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
+              >Total net worth</button>
             </div>
-          </form>
+          </div>
 
-          <div class="mt-4 pt-3 border-t border-neutral-100 grid grid-cols-2 gap-3 text-xs tabular-nums">
-            {% for src in source_counts %}
+          <!-- Controls -->
+          <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div>
-              <div class="text-neutral-400 capitalize">{{ src.source_system }}</div>
-              <div class="font-medium text-ink">{{ src.tx_count }} active tx</div>
-              <div class="text-[11px] text-neutral-400">{{ src.min_date }} to {{ src.max_date }}</div>
+              <label class="block text-xs font-medium text-neutral-600 mb-1">Starting balance (£)</label>
+              <input
+                type="number"
+                x-model.number="sim.starting"
+                @input.debounce.200ms="updateForecast()"
+                step="500"
+                min="0"
+                class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
+              />
             </div>
-            {% endfor %}
+            <div>
+              <label class="block text-xs font-medium text-neutral-600 mb-1">
+                Monthly saving: <strong class="text-ink tabular-nums" x-text="'£' + Number(sim.monthly).toLocaleString() + '/mo'"></strong>
+              </label>
+              <input
+                type="range"
+                x-model.number="sim.monthly"
+                @input.debounce.120ms="updateForecast()"
+                min="100"
+                max="3500"
+                step="50"
+                class="w-full accent-forest-700 mt-2"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-neutral-600 mb-1">
+                Horizon: <strong class="text-ink tabular-nums" x-text="sim.months + ' mo (' + (sim.months / 12).toFixed(1) + ' yr)'"></strong>
+              </label>
+              <input
+                type="range"
+                x-model.number="sim.months"
+                @input.debounce.120ms="updateForecast()"
+                min="6"
+                max="84"
+                step="3"
+                class="w-full accent-neutral-800 mt-2"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-neutral-600 mb-1">Est. AER (%)</label>
+              <input
+                type="number"
+                x-model.number="sim.aer"
+                @input.debounce.200ms="updateForecast()"
+                min="0"
+                max="12"
+                step="0.25"
+                class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
+              />
+            </div>
+            <div class="flex items-end pb-1.5">
+              <label class="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  x-model="sim.lisaBonus"
+                  @change="updateForecast()"
+                  class="rounded border-neutral-300 accent-forest-700"
+                />
+                Include 25% LISA bonus
+              </label>
+            </div>
+          </div>
+
+          <!-- Projection Summary Strip -->
+          <div class="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 py-3.5 px-4 rounded-md bg-neutral-50 border border-neutral-200/80 tabular-nums">
+            <div>
+              <div class="text-[11px] text-neutral-500" x-text="'Projected (' + forecast.ending_date + ')'"></div>
+              <div class="text-xl font-semibold text-forest-700 mt-0.5" x-text="fmtGbp(forecast.ending_balance_gbp)"></div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-500">Contributions</div>
+              <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_contributed_gbp)"></div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-500">Est. interest</div>
+              <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_interest_gbp)"></div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-500">LISA bonus</div>
+              <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_lisa_bonus_gbp)"></div>
+            </div>
+          </div>
+
+          <!-- Chart + Milestones -->
+          <div class="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div class="lg:col-span-2 h-72">
+              <canvas id="forecastChart"></canvas>
+            </div>
+            <div class="border border-neutral-200 rounded-md p-3.5 overflow-y-auto max-h-72">
+              <div class="text-xs font-semibold text-ink pb-2 border-b border-neutral-100">Milestone ETAs at this pace</div>
+              <div class="divide-y divide-neutral-100 text-xs tabular-nums">
+                <template x-for="m in forecast.milestones" :key="m.label">
+                  <div class="py-2 flex items-center justify-between gap-2">
+                    <div>
+                      <div class="font-medium text-ink" x-text="m.label"></div>
+                      <div class="text-[11px] text-neutral-400" x-text="'Total ' + fmtGbp(m.target_gbp)"></div>
+                    </div>
+                    <span
+                      :class="m.is_reached ? 'text-forest-700 font-semibold' : 'text-neutral-700 font-medium'"
+                      class="text-[11px] whitespace-nowrap"
+                      x-text="m.is_reached ? 'Reached' : (m.months_needed !== null ? m.months_needed + ' mo · ' + m.eta_label : m.eta_label)"
+                    ></span>
+                  </div>
+                </template>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- Snapshots Logger & History -->
-      {% include "partials/snapshots_table.html" %}
-    </section>
-  </main>
+        <!-- Multi-Property Goal Scenarios -->
+        {% include "partials/goals_panel.html" %}
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- PAGE 5: DATA & SYNC (Focused Batch ELT Header)                   -->
+      <!-- ================================================================ -->
+      <section x-show="tab === 'data'" x-cloak class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3 pb-4 border-b border-neutral-200">
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Data &amp; Sync</h1>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              Run batch dbt 2.0 ELT pipelines, sync Starling API v2, upload Amex CSV statements, and log live ISA/LISA balances.
+            </p>
+          </div>
+          <div class="flex items-center gap-5 text-xs tabular-nums">
+            <div>
+              <div class="text-[11px] text-neutral-400">Active mode</div>
+              <div class="font-semibold {{ 'text-forest-700' if mode == 'private' else 'text-ink' }} capitalize">{{ mode }}</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-400">Last dbt batch sync</div>
+              <div class="font-medium text-ink">{{ last_warehouse_sync or 'Not recorded yet' }}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Starling Sync & Batch ELT -->
+          <div class="bg-white border border-neutral-200 rounded-lg p-5">
+            <h3 class="text-sm font-semibold text-ink">Batch ELT: Starling sync &amp; dbt 2.0</h3>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              Pulls settled transactions from Starling API v2 into git-ignored <code>data/private/</code>, flushes SQLite OLTP rules &amp; snapshots to dbt inputs, and materializes Bronze → Silver → Gold with 83 tests.
+            </p>
+
+            <form
+              hx-post="/actions/sync-starling"
+              hx-target="#global-sync-status"
+              hx-swap="innerHTML"
+              class="mt-4 space-y-3"
+            >
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-neutral-600 mb-1">From</label>
+                  <input
+                    type="date"
+                    name="from_date"
+                    value="2026-01-01"
+                    required
+                    class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-neutral-600 mb-1">To</label>
+                  <input
+                    type="date"
+                    name="to_date"
+                    value="{{ today }}"
+                    required
+                    class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="submit"
+                  class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-4 py-2 transition"
+                >
+                  Sync Starling &amp; rebuild
+                </button>
+                <button
+                  type="button"
+                  hx-post="/actions/rebuild-dbt"
+                  hx-target="#global-sync-status"
+                  hx-swap="innerHTML"
+                  class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink font-medium text-xs px-3.5 py-2 transition"
+                >
+                  Rebuild dbt only
+                </button>
+                <span class="htmx-indicator text-xs text-neutral-500">Running...</span>
+              </div>
+            </form>
+          </div>
+
+          <!-- Upload Amex CSV -->
+          <div class="bg-white border border-neutral-200 rounded-lg p-5">
+            <h3 class="text-sm font-semibold text-ink">Import Amex CSV</h3>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              Upload a UK Amex statement export. Saved locally in git-ignored <code>data/private/</code> and ingested into DuckDB.
+            </p>
+
+            <form
+              hx-post="/actions/upload-amex"
+              hx-encoding="multipart/form-data"
+              hx-target="#global-sync-status"
+              hx-swap="innerHTML"
+              class="mt-4 space-y-3"
+            >
+              <input
+                type="file"
+                name="amex_file"
+                accept=".csv"
+                required
+                class="block w-full text-xs text-neutral-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-neutral-300 file:text-xs file:font-medium file:bg-neutral-50 file:text-ink hover:file:bg-neutral-100 border border-neutral-300 rounded-md p-1.5"
+              />
+              <div class="flex items-center justify-between pt-1">
+                <span class="htmx-indicator text-xs text-neutral-500">Uploading &amp; rebuilding...</span>
+                <button
+                  type="submit"
+                  class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-4 py-2 transition"
+                >
+                  Upload &amp; rebuild
+                </button>
+              </div>
+            </form>
+
+            <div class="mt-4 pt-3 border-t border-neutral-100 grid grid-cols-2 gap-3 text-xs tabular-nums">
+              {% for src in source_counts %}
+              <div>
+                <div class="text-neutral-400 capitalize">{{ src.source_system }}</div>
+                <div class="font-medium text-ink">{{ src.tx_count }} active tx</div>
+                <div class="text-[11px] text-neutral-400">{{ src.min_date }} to {{ src.max_date }}</div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Snapshots Logger & History -->
+        {% include "partials/snapshots_table.html" %}
+      </section>
+    </main>
+  </div>
 </div>
 
 <script>
@@ -462,12 +697,14 @@
       charts: { cashflow: { labels: [], income: [], spending: [], net: [] }, category: { labels: [], values: [] }, net_worth: { labels: [], deposit: [], investments: [], total: [] } }
     };
 
-    const validTabs = ['overview', 'goals', 'budgeting', 'data'];
+    const validTabs = ['overview', 'transactions', 'budgeting', 'goals', 'data'];
     const initialHash = window.location.hash.replace('#', '');
     let forecastChartInstance = null;
+    let overviewChartsReady = false;
 
     return {
       tab: validTabs.includes(initialHash) ? initialHash : 'overview',
+      mobileNavOpen: false,
       startingDeposit: initial.startingDeposit,
       startingNetWorth: initial.startingNetWorth,
       chartsData: initial.charts,
@@ -491,15 +728,15 @@
 
       init() {
         this.$nextTick(() => {
-          this.initCharts();
-          if (this.tab === 'goals') {
-            this.updateForecast();
-          }
+          if (this.tab === 'overview') this.ensureOverviewCharts();
+          if (this.tab === 'goals') this.updateForecast();
         });
         window.addEventListener('hashchange', () => {
           const h = window.location.hash.replace('#', '');
           if (validTabs.includes(h)) {
             this.tab = h;
+            this.mobileNavOpen = false;
+            if (h === 'overview') this.$nextTick(() => this.ensureOverviewCharts());
             if (h === 'goals') this.$nextTick(() => this.updateForecast());
           }
         });
@@ -508,10 +745,10 @@
       setTab(name) {
         if (!validTabs.includes(name)) return;
         this.tab = name;
+        this.mobileNavOpen = false;
         history.replaceState(null, '', '#' + name);
-        if (name === 'goals') {
-          this.$nextTick(() => this.updateForecast());
-        }
+        if (name === 'overview') this.$nextTick(() => this.ensureOverviewCharts());
+        if (name === 'goals') this.$nextTick(() => this.updateForecast());
       },
 
       fmtGbp(val) {
@@ -519,7 +756,10 @@
         return '£' + Math.round(num).toLocaleString('en-GB');
       },
 
-      initCharts() {
+      ensureOverviewCharts() {
+        if (overviewChartsReady) return;
+        overviewChartsReady = true;
+
         const gridColor = '#F1F5F9';
         const tickColor = '#6B7280';
 
@@ -548,7 +788,7 @@
           });
         }
 
-        // 2. Category Doughnut
+        // 2. Category Doughnut (click slice -> Budgeting)
         const catEl = document.getElementById('categoryChart');
         if (catEl) {
           new Chart(catEl, {
@@ -566,6 +806,11 @@
               responsive: true,
               maintainAspectRatio: false,
               cutout: '66%',
+              onClick: (_evt, elements) => {
+                if (elements && elements.length > 0) {
+                  this.setTab('budgeting');
+                }
+              },
               plugins: { legend: { position: 'bottom', labels: { color: '#4B5563', font: { size: 11 }, boxWidth: 10 } } },
             },
           });

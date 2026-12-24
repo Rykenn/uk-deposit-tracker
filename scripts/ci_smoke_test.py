@@ -87,6 +87,12 @@ def verify_http_endpoints(port: int = 8771) -> None:
                 body = r.read().decode("utf-8")
                 assert r.status == 200, f"{route} returned {r.status}"
                 assert len(body) > 50, f"{route} returned unexpectedly empty body"
+                if route == "/":
+                    assert "<aside" in body
+                    assert "mobileNavOpen" in body
+                    for tab in ("overview", "transactions", "budgeting", "goals", "data"):
+                        assert f"setTab('{tab}')" in body
+                    assert body.count('id="oltp-sync-badge"') == 1
             print(f"[OK] GET {route} -> 200")
 
         req_fc = urllib.request.Request(

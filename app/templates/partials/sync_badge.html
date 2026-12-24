@@ -1,12 +1,26 @@
-<span
+<div
   id="oltp-sync-badge"
   hx-get="/partials/sync-badge"
   hx-trigger="refreshKpis from:body"
   hx-swap="outerHTML"
 >
   {% if unsynced_changes > 0 %}
-  <span class="shrink-0 inline-block text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
-    {{ unsynced_changes }} OLTP edit{{ 's' if unsynced_changes != 1 else '' }} pending batch sync
-  </span>
+  <a
+    href="#data"
+    onclick="window.dispatchEvent(new CustomEvent('navigate-tab', { detail: 'data' }))"
+    class="flex items-center justify-between gap-2 rounded-md bg-amber-50 hover:bg-amber-100/80 border border-amber-200 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 transition tabular-nums"
+    title="Open Data & Sync to materialize OLTP edits into dbt"
+  >
+    <span class="inline-flex items-center gap-1.5">
+      <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+      {{ unsynced_changes }} pending sync
+    </span>
+    <span class="text-amber-600">→</span>
+  </a>
+  {% else %}
+  <div class="flex items-center gap-2 px-1 py-1 text-[11px] text-neutral-500">
+    <span class="h-1.5 w-1.5 rounded-full bg-forest-600"></span>
+    <span>Warehouse synced</span>
+  </div>
   {% endif %}
-</span>
+</div>
