@@ -3,92 +3,88 @@
   hx-get="/partials/kpis"
   hx-trigger="refreshKpis from:body"
   hx-swap="outerHTML"
-  class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+  class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
 >
   <!-- House Deposit Eligible Fund -->
-  <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
+  <div class="bg-white border border-neutral-200 rounded-lg p-5">
     <div class="flex items-center justify-between">
-      <span class="text-xs font-medium uppercase tracking-wider text-slate-400">House Deposit Fund</span>
-      <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Eligible Only</span>
+      <span class="text-xs font-medium text-neutral-500">House deposit fund</span>
+      <span class="text-[11px] font-medium text-neutral-500">{{ latest_deposit.snapshot_date or '—' }}</span>
     </div>
-    <div class="mt-2 text-3xl font-bold text-white tabular-nums">
+    <div class="mt-2 text-2xl font-semibold tracking-tight text-ink tabular-nums">
       {{ latest_deposit.house_deposit_balance_gbp | gbp(2) }}
     </div>
-    <div class="mt-2 flex items-center justify-between text-xs text-slate-400 tabular-nums">
-      <span>Tembo LISA: <strong class="text-slate-200">{{ latest_deposit.tembo_lisa_balance_gbp | gbp(0) }}</strong></span>
-      <span>T212 Cash: <strong class="text-slate-200">{{ latest_deposit.t212_cash_isa_balance_gbp | gbp(0) }}</strong></span>
-    </div>
-    <div class="mt-3 text-[11px] text-slate-500">
-      Snapshot: {{ latest_deposit.snapshot_date or 'None' }} ({{ latest_deposit.uk_tax_year or '—' }})
+    <div class="mt-3 pt-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 tabular-nums">
+      <span>Tembo LISA <strong class="font-medium text-neutral-800">{{ latest_deposit.tembo_lisa_balance_gbp | gbp(0) }}</strong></span>
+      <span>T212 Cash <strong class="font-medium text-neutral-800">{{ latest_deposit.t212_cash_isa_balance_gbp | gbp(0) }}</strong></span>
     </div>
   </div>
 
   <!-- Total Net Worth -->
-  <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
+  <div class="bg-white border border-neutral-200 rounded-lg p-5">
     <div class="flex items-center justify-between">
-      <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Total Net Worth</span>
-      <span class="text-xs px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">All ISAs</span>
+      <span class="text-xs font-medium text-neutral-500">Total net worth</span>
+      <span class="text-[11px] font-medium text-neutral-500 tabular-nums">{{ latest_net_worth.house_deposit_share_pct or 0 }}% deposit</span>
     </div>
-    <div class="mt-2 text-3xl font-bold text-white tabular-nums">
+    <div class="mt-2 text-2xl font-semibold tracking-tight text-ink tabular-nums">
       {{ latest_net_worth.total_net_worth_gbp | gbp(2) }}
     </div>
-    <div class="mt-2 flex items-center justify-between text-xs text-slate-400 tabular-nums">
-      <span>Deposit: <strong class="text-emerald-300">{{ latest_net_worth.house_deposit_share_pct or 0 }}%</strong></span>
-      <span>S&amp;S ISA: <strong class="text-indigo-300">{{ latest_net_worth.long_term_investments_gbp | gbp(0) }} ({{ latest_net_worth.long_term_investments_share_pct or 0 }}%)</strong></span>
-    </div>
-    <div class="mt-3 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden flex">
-      <div class="bg-emerald-500 h-full" style="width: {{ latest_net_worth.house_deposit_share_pct or 0 }}%"></div>
-      <div class="bg-indigo-500 h-full" style="width: {{ latest_net_worth.long_term_investments_share_pct or 0 }}%"></div>
+    <div class="mt-3 pt-3 border-t border-neutral-100">
+      <div class="flex items-center justify-between text-xs text-neutral-500 tabular-nums mb-1.5">
+        <span>S&amp;S ISA (long-term)</span>
+        <strong class="font-medium text-neutral-800">{{ latest_net_worth.long_term_investments_gbp | gbp(0) }}</strong>
+      </div>
+      <div class="h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden flex">
+        <div class="bg-forest-700 h-full" style="width: {{ latest_net_worth.house_deposit_share_pct or 0 }}%"></div>
+        <div class="bg-neutral-400 h-full" style="width: {{ latest_net_worth.long_term_investments_share_pct or 0 }}%"></div>
+      </div>
     </div>
   </div>
 
   <!-- UK Tax-Year ISA & LISA Allowances -->
-  <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
+  <div class="bg-white border border-neutral-200 rounded-lg p-5">
     <div class="flex items-center justify-between">
-      <span class="text-xs font-medium uppercase tracking-wider text-slate-400">UK ISA Allowances</span>
-      <span class="text-xs px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">FY {{ latest_deposit.uk_tax_year or '2026/27' }}</span>
+      <span class="text-xs font-medium text-neutral-500">ISA allowances</span>
+      <span class="text-[11px] font-medium text-neutral-500">{{ latest_deposit.uk_tax_year or '2026/27' }}</span>
     </div>
     <div class="mt-3 space-y-2.5">
       <div>
         <div class="flex justify-between text-xs tabular-nums">
-          <span class="text-slate-300">LISA (£4k cap)</span>
-          <span class="font-medium text-emerald-300">{{ latest_deposit.lisa_allowance_remaining_gbp | gbp(0) }} left</span>
+          <span class="text-neutral-600">LISA (£4,000)</span>
+          <span class="font-medium text-ink">{{ latest_deposit.lisa_allowance_remaining_gbp | gbp(0) }} left</span>
         </div>
         {% set lisa_pct = ((latest_deposit.lisa_contributed_tax_year_gbp or 0) / 4000.0 * 100.0) %}
-        <div class="mt-1 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-          <div class="bg-emerald-400 h-full" style="width: {{ [lisa_pct, 100] | min }}%"></div>
+        <div class="mt-1 h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden">
+          <div class="bg-forest-700 h-full" style="width: {{ [lisa_pct, 100] | min }}%"></div>
         </div>
       </div>
       <div>
         <div class="flex justify-between text-xs tabular-nums">
-          <span class="text-slate-300">Total ISA (£20k cap)</span>
-          <span class="font-medium text-sky-300">{{ latest_deposit.total_isa_allowance_remaining_gbp | gbp(0) }} left</span>
+          <span class="text-neutral-600">Total ISA (£20,000)</span>
+          <span class="font-medium text-ink">{{ latest_deposit.total_isa_allowance_remaining_gbp | gbp(0) }} left</span>
         </div>
         {% set isa_pct = ((latest_deposit.total_isa_contributed_tax_year_gbp or 0) / 20000.0 * 100.0) %}
-        <div class="mt-1 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-          <div class="bg-sky-400 h-full" style="width: {{ [isa_pct, 100] | min }}%"></div>
+        <div class="mt-1 h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden">
+          <div class="bg-neutral-700 h-full" style="width: {{ [isa_pct, 100] | min }}%"></div>
         </div>
       </div>
     </div>
   </div>
 
   <!-- Active Cashflow YTD -->
-  <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
+  <div class="bg-white border border-neutral-200 rounded-lg p-5">
     <div class="flex items-center justify-between">
-      <span class="text-xs font-medium uppercase tracking-wider text-slate-400">Active Cashflow ({{ ytd.months }}m)</span>
-      <span class="text-xs px-2 py-0.5 rounded-full {{ 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' if ytd.net >= 0 else 'bg-rose-500/15 text-rose-300 border-rose-500/30' }} border">
+      <span class="text-xs font-medium text-neutral-500">Net cashflow ({{ ytd.months }}m)</span>
+      <span class="text-[11px] font-medium tabular-nums {{ 'text-forest-700' if ytd.net >= 0 else 'text-red-700' }}">
         {{ ytd.savings_rate }}% saved
       </span>
     </div>
-    <div class="mt-2 text-3xl font-bold tabular-nums {{ 'text-emerald-300' if ytd.net >= 0 else 'text-rose-300' }}">
+    <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums {{ 'text-ink' if ytd.net >= 0 else 'text-red-700' }}">
       {{ ytd.net | gbp(0) }}
     </div>
-    <div class="mt-2 flex items-center justify-between text-xs text-slate-400 tabular-nums">
-      <span>In: <strong class="text-slate-200">{{ ytd.income | gbp(0) }}</strong></span>
-      <span>Active Spend: <strong class="text-slate-200">{{ ytd.spending | gbp(0) }}</strong></span>
-    </div>
-    <div class="mt-3 text-[11px] text-slate-500">
-      Excludes Amex repayments, Tembo, T212 &amp; Spaces
+    <div class="mt-3 pt-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 tabular-nums">
+      <span>In <strong class="font-medium text-neutral-800">{{ ytd.income | gbp(0) }}</strong></span>
+      <span>Out <strong class="font-medium text-neutral-800">{{ ytd.spending | gbp(0) }}</strong></span>
     </div>
   </div>
 </div>

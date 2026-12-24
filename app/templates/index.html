@@ -1,182 +1,181 @@
 {% extends "base.html" %}
 {% block content %}
+<!-- Safe JSON bootstrap (avoids putting JSON double-quotes inside x-data HTML attributes) -->
+<script id="dashboard-bootstrap" type="application/json">
+{{ {
+  "startingDeposit": current_deposit_gbp,
+  "startingNetWorth": current_net_worth_gbp,
+  "defaultMonthly": default_monthly_savings,
+  "charts": charts
+} | tojson }}
+</script>
+
 <div
-  x-data="depositApp({
-    startingDeposit: {{ current_deposit_gbp }},
-    startingNetWorth: {{ current_net_worth_gbp }},
-    defaultMonthly: {{ default_monthly_savings }},
-    charts: {{ charts | tojson }}
-  })"
-  x-init="initCharts(); updateForecast();"
+  x-data="depositApp()"
+  x-init="init()"
   @refresh-goals.window="updateForecast()"
   class="min-h-screen flex flex-col"
 >
-  <!-- Top Bar -->
-  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <div class="h-9 w-9 rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center text-slate-950 font-black text-lg shadow">
-          £
+  <!-- Flat Editorial Header -->
+  <header class="sticky top-0 z-30 bg-white border-b border-neutral-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="h-14 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-6">
+          <a href="#overview" @click.prevent="setTab('overview')" class="text-sm font-semibold tracking-tight text-ink">
+            Deposit Tracker
+          </a>
+
+          <!-- Desktop Underline Tabs -->
+          <nav class="hidden md:flex items-center gap-5 h-14">
+            <button
+              type="button"
+              @click="setTab('overview')"
+              :class="tab === 'overview' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
+              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
+            >Overview</button>
+            <button
+              type="button"
+              @click="setTab('goals')"
+              :class="tab === 'goals' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
+              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
+            >Goals &amp; Forecast</button>
+            <button
+              type="button"
+              @click="setTab('budgeting')"
+              :class="tab === 'budgeting' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
+              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
+            >Budgeting</button>
+            <button
+              type="button"
+              @click="setTab('data')"
+              :class="tab === 'data' ? 'border-ink text-ink' : 'border-transparent text-neutral-500 hover:text-ink'"
+              class="h-full inline-flex items-center border-b-2 text-xs font-medium transition"
+            >Data &amp; Sync</button>
+          </nav>
         </div>
-        <div>
-          <h1 class="text-base font-bold tracking-tight text-white">uk-deposit-tracker</h1>
-          <p class="text-[11px] text-slate-400">DuckDB · dbt 2.0 · PyHAT Personal Finance Lakehouse</p>
+
+        <!-- Mode Toggle -->
+        <div class="flex items-center gap-1.5 text-xs">
+          <span class="hidden sm:inline text-neutral-400 mr-1">Dataset:</span>
+          <div class="inline-flex rounded-md border border-neutral-200 bg-neutral-50 p-0.5">
+            <form method="post" action="/mode/demo">
+              <button
+                type="submit"
+                class="px-2.5 py-1 rounded text-xs font-medium transition {{ 'bg-white text-ink shadow-sm' if mode == 'demo' else 'text-neutral-500 hover:text-ink' }}"
+              >Demo</button>
+            </form>
+            {% if has_private %}
+            <form method="post" action="/mode/private">
+              <button
+                type="submit"
+                class="px-2.5 py-1 rounded text-xs font-medium transition {{ 'bg-white text-forest-700 shadow-sm' if mode == 'private' else 'text-neutral-500 hover:text-ink' }}"
+              >Private</button>
+            </form>
+            {% endif %}
+          </div>
         </div>
       </div>
 
-      <!-- Navigation Tabs -->
-      <nav class="hidden md:flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-        <button
-          @click="tab = 'overview'"
-          :class="tab === 'overview' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'"
-          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition"
-        >Overview</button>
-        <button
-          @click="tab = 'goals'; $nextTick(() => updateForecast())"
-          :class="tab === 'goals' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'"
-          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition"
-        >Goals &amp; Forecast</button>
-        <button
-          @click="tab = 'budgeting'"
-          :class="tab === 'budgeting' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'"
-          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition"
-        >Budgeting &amp; Rules</button>
-        <button
-          @click="tab = 'data'"
-          :class="tab === 'data' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'"
-          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition"
-        >Data &amp; Sync</button>
+      <!-- Mobile Tabs -->
+      <nav class="md:hidden flex items-center gap-4 border-t border-neutral-100 overflow-x-auto">
+        <button type="button" @click="setTab('overview')" :class="tab === 'overview' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Overview</button>
+        <button type="button" @click="setTab('goals')" :class="tab === 'goals' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Goals &amp; Forecast</button>
+        <button type="button" @click="setTab('budgeting')" :class="tab === 'budgeting' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Budgeting</button>
+        <button type="button" @click="setTab('data')" :class="tab === 'data' ? 'border-ink text-ink' : 'border-transparent text-neutral-500'" class="py-2.5 border-b-2 text-xs font-medium whitespace-nowrap">Data &amp; Sync</button>
       </nav>
-
-      <!-- Mode Switcher & Quick Sync -->
-      <div class="flex items-center gap-2">
-        <div class="flex items-center rounded-xl bg-slate-900 border border-slate-800 p-0.5 text-xs">
-          <form method="post" action="/mode/demo">
-            <button
-              type="submit"
-              class="px-2.5 py-1 rounded-lg font-semibold transition {{ 'bg-amber-500/20 text-amber-300 border border-amber-500/40' if mode == 'demo' else 'text-slate-400 hover:text-white' }}"
-            >Demo</button>
-          </form>
-          {% if has_private %}
-          <form method="post" action="/mode/private">
-            <button
-              type="submit"
-              class="px-2.5 py-1 rounded-lg font-semibold transition {{ 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' if mode == 'private' else 'text-slate-400 hover:text-white' }}"
-            >Private</button>
-          </form>
-          {% endif %}
-        </div>
-      </div>
-    </div>
-
-    <!-- Mobile Tab Bar -->
-    <div class="md:hidden px-4 pb-2.5 flex gap-1 overflow-x-auto">
-      <button @click="tab = 'overview'" :class="tab === 'overview' ? 'bg-slate-800 text-white' : 'text-slate-400'" class="px-3 py-1 rounded-lg text-xs font-semibold">Overview</button>
-      <button @click="tab = 'goals'; $nextTick(() => updateForecast())" :class="tab === 'goals' ? 'bg-slate-800 text-white' : 'text-slate-400'" class="px-3 py-1 rounded-lg text-xs font-semibold">Goals</button>
-      <button @click="tab = 'budgeting'" :class="tab === 'budgeting' ? 'bg-slate-800 text-white' : 'text-slate-400'" class="px-3 py-1 rounded-lg text-xs font-semibold">Budgeting</button>
-      <button @click="tab = 'data'" :class="tab === 'data' ? 'bg-slate-800 text-white' : 'text-slate-400'" class="px-3 py-1 rounded-lg text-xs font-semibold">Data &amp; Sync</button>
     </div>
   </header>
 
-  <!-- Main Workspace -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-    <!-- Persistent Top KPI Cards -->
+  <!-- Workspace -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Top KPI Strip -->
     {% include "partials/kpi_cards.html" %}
 
-    <!-- Global HTMX Sync Status Target -->
+    <!-- Global HTMX Status Area -->
     <div id="global-sync-status"></div>
 
     <!-- ================================================================ -->
     <!-- TAB 1: OVERVIEW                                                  -->
     <!-- ================================================================ -->
-    <section x-show="tab === 'overview'" x-cloak class="space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- Monthly Cashflow Chart -->
-        <div class="lg:col-span-2 rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-          <div class="flex items-center justify-between mb-3">
-            <div>
-              <h2 class="text-base font-semibold text-white">Monthly Cashflow (Active Only)</h2>
-              <p class="text-xs text-slate-400">Income vs. active spending (transfers &amp; Amex repayments isolated)</p>
-            </div>
+    <section x-show="tab === 'overview'" x-cloak class="space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
+          <div class="mb-3">
+            <h2 class="text-sm font-semibold text-ink">Monthly cashflow</h2>
+            <p class="text-xs text-neutral-500">Active income vs. spending (excludes Amex repayments, Tembo, T212, and Spaces)</p>
           </div>
-          <div class="h-72">
+          <div class="h-64">
             <canvas id="cashflowChart"></canvas>
           </div>
         </div>
 
-        <!-- Spending by Category Doughnut -->
-        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-          <h2 class="text-base font-semibold text-white">YTD Spending Mix</h2>
-          <p class="text-xs text-slate-400 mb-3">Active expenses by category</p>
-          <div class="h-72 flex items-center justify-center">
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <h2 class="text-sm font-semibold text-ink">Spending breakdown</h2>
+          <p class="text-xs text-neutral-500 mb-3">YTD active expenses by category</p>
+          <div class="h-64 flex items-center justify-center">
             <canvas id="categoryChart"></canvas>
           </div>
         </div>
       </div>
 
-      <!-- Net Worth Split + Non-Spending Transfers Summary -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div class="lg:col-span-2 rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-          <h2 class="text-base font-semibold text-white">Net Worth Progression</h2>
-          <p class="text-xs text-slate-400 mb-3">House deposit fund (Tembo LISA + T212 Cash ISA) vs. long-term investments (T212 S&amp;S ISA)</p>
-          <div class="h-64">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
+          <h2 class="text-sm font-semibold text-ink">Net worth breakdown</h2>
+          <p class="text-xs text-neutral-500 mb-3">Deposit-eligible balances vs. long-term S&amp;S ISA</p>
+          <div class="h-56">
             <canvas id="netWorthChart"></canvas>
           </div>
         </div>
 
-        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-          <h2 class="text-base font-semibold text-white">Excluded Transfers Summary</h2>
-          <p class="text-xs text-slate-400 mb-3">Tracked in <code>gold.fct_monthly_transfers</code> instead of inflating spend</p>
-          <div class="space-y-2.5 text-xs tabular-nums">
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <h2 class="text-sm font-semibold text-ink">Transfers (excluded from spend)</h2>
+          <p class="text-xs text-neutral-500 mb-3">Tracked separately in <code>fct_monthly_transfers</code></p>
+          <div class="divide-y divide-neutral-100 text-xs tabular-nums">
             {% for dest, stats in transfer_summary.items() %}
-            <div class="rounded-xl bg-slate-950/60 border border-slate-800/80 p-3 flex items-center justify-between">
+            <div class="py-2.5 flex items-center justify-between">
               <div>
-                <div class="font-semibold text-white">{{ dest }}</div>
-                <div class="text-slate-400">{{ stats.count }} transfers · In: {{ stats.inflow | gbp(0) }}</div>
+                <div class="font-medium text-ink">{{ dest }}</div>
+                <div class="text-neutral-400">{{ stats.count }} transfers · In {{ stats.inflow | gbp(0) }}</div>
               </div>
               <div class="text-right">
-                <div class="font-bold text-sky-300">Out: {{ stats.outflow | gbp(0) }}</div>
-                <div class="text-slate-500">Net: {{ stats.net | gbp(0) }}</div>
+                <div class="font-semibold text-ink">Out {{ stats.outflow | gbp(0) }}</div>
+                <div class="text-neutral-400">Net {{ stats.net | gbp(0) }}</div>
               </div>
             </div>
             {% else %}
-            <div class="text-slate-500">No transfers detected yet.</div>
+            <div class="py-4 text-neutral-400">No transfers recorded.</div>
             {% endfor %}
           </div>
         </div>
       </div>
 
       <!-- Recent Active Transactions -->
-      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-        <div class="flex items-center justify-between mb-3">
-          <div>
-            <h2 class="text-base font-semibold text-white">Recent Active Transactions</h2>
-            <p class="text-xs text-slate-400">Latest 30 entries from <code>silver.int_unified_transactions</code></p>
-          </div>
+      <div class="bg-white border border-neutral-200 rounded-lg p-5">
+        <div class="flex items-baseline justify-between mb-3">
+          <h2 class="text-sm font-semibold text-ink">Recent transactions</h2>
+          <span class="text-xs text-neutral-400">Latest 30 active entries</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs tabular-nums">
-            <thead class="text-slate-400 border-b border-slate-800">
+            <thead class="text-neutral-500 border-b border-neutral-200">
               <tr>
-                <th class="py-2 pr-3">Date</th>
-                <th class="py-2 pr-3">Source</th>
-                <th class="py-2 pr-3">Merchant</th>
-                <th class="py-2 pr-3">Category</th>
-                <th class="py-2 text-right">Amount</th>
+                <th class="py-2 pr-3 font-medium">Date</th>
+                <th class="py-2 pr-3 font-medium">Account</th>
+                <th class="py-2 pr-3 font-medium">Merchant</th>
+                <th class="py-2 pr-3 font-medium">Category</th>
+                <th class="py-2 text-right font-medium">Amount</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/60">
+            <tbody class="divide-y divide-neutral-100">
               {% for tx in recent_transactions %}
-              <tr class="hover:bg-slate-800/40">
-                <td class="py-2 pr-3 text-slate-400">{{ tx.transaction_date }}</td>
+              <tr class="hover:bg-neutral-50">
+                <td class="py-2 pr-3 text-neutral-500">{{ tx.transaction_date }}</td>
+                <td class="py-2 pr-3 text-neutral-500 capitalize">{{ tx.source_system }}</td>
+                <td class="py-2 pr-3 font-medium text-ink">{{ tx.merchant_name }}</td>
                 <td class="py-2 pr-3">
-                  <span class="uppercase text-[10px] px-1.5 py-0.5 rounded {{ 'bg-sky-500/15 text-sky-300' if tx.source_system == 'starling' else 'bg-indigo-500/15 text-indigo-300' }}">{{ tx.source_system }}</span>
+                  <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
                 </td>
-                <td class="py-2 pr-3 font-medium text-slate-200">{{ tx.merchant_name }}</td>
-                <td class="py-2 pr-3">
-                  <span class="px-2 py-0.5 rounded-full {{ 'bg-amber-500/15 text-amber-300' if tx.category == 'uncategorised' else 'bg-slate-800 text-slate-300' }}">{{ tx.category }}</span>
-                </td>
-                <td class="py-2 text-right font-semibold {{ 'text-emerald-400' if tx.amount_gbp >= 0 else 'text-slate-100' }}">
+                <td class="py-2 text-right font-medium {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
                   {{ tx.amount_gbp | gbp(2) }}
                 </td>
               </tr>
@@ -188,73 +187,75 @@
     </section>
 
     <!-- ================================================================ -->
-    <!-- TAB 2: GENERALISABLE GOALS & TIME-HORIZON FORECASTER             -->
+    <!-- TAB 2: GOALS & TIME-HORIZON FORECASTER                           -->
     <!-- ================================================================ -->
-    <section x-show="tab === 'goals'" x-cloak class="space-y-6">
-      <!-- Goal-Independent Time-Horizon Forecaster -->
-      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <section x-show="tab === 'goals'" x-cloak class="space-y-5">
+      <!-- Time-Horizon Savings Forecaster -->
+      <div class="bg-white border border-neutral-200 rounded-lg p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-neutral-100">
           <div>
-            <h2 class="text-base font-semibold text-white">Time-Horizon Savings Forecaster</h2>
-            <p class="text-xs text-slate-400">
-              Model what you'll have if you save <strong>£Y/month</strong> for <strong>X months</strong> — independent of any fixed target, with your house goal milestones overlaid.
+            <h2 class="text-sm font-semibold text-ink">Time-horizon savings projection</h2>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              See what you'll accumulate over any timeframe independent of a fixed goal, with your property targets overlaid.
             </p>
           </div>
           <div class="flex items-center gap-2 text-xs">
             <button
+              type="button"
               @click="sim.starting = startingDeposit; updateForecast()"
-              class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-medium"
-            >Use Deposit Fund</button>
+              class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
+            >Deposit fund</button>
             <button
+              type="button"
               @click="sim.starting = startingNetWorth; updateForecast()"
-              class="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 font-medium"
-            >Use Total Net Worth</button>
+              class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
+            >Total net worth</button>
           </div>
         </div>
 
-        <!-- Simulator Controls -->
-        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 bg-slate-950/60 border border-slate-800/80 rounded-xl p-4">
+        <!-- Controls -->
+        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Starting Balance (£)</label>
+            <label class="block text-xs font-medium text-neutral-600 mb-1">Starting balance (£)</label>
             <input
               type="number"
               x-model.number="sim.starting"
               @input.debounce.200ms="updateForecast()"
               step="500"
               min="0"
-              class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-sm text-white tabular-nums"
+              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
             />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">
-              Monthly Savings: <strong class="text-emerald-300 tabular-nums" x-text="'£' + Number(sim.monthly).toLocaleString() + '/mo'"></strong>
+            <label class="block text-xs font-medium text-neutral-600 mb-1">
+              Monthly saving: <strong class="text-ink tabular-nums" x-text="'£' + Number(sim.monthly).toLocaleString() + '/mo'"></strong>
             </label>
             <input
               type="range"
               x-model.number="sim.monthly"
-              @input.debounce.150ms="updateForecast()"
+              @input.debounce.120ms="updateForecast()"
               min="100"
               max="3500"
               step="50"
-              class="w-full accent-emerald-500 mt-1"
+              class="w-full accent-forest-700 mt-2"
             />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">
-              Horizon: <strong class="text-sky-300 tabular-nums" x-text="sim.months + ' months (' + (sim.months / 12).toFixed(1) + ' yrs)'"></strong>
+            <label class="block text-xs font-medium text-neutral-600 mb-1">
+              Horizon: <strong class="text-ink tabular-nums" x-text="sim.months + ' mo (' + (sim.months / 12).toFixed(1) + ' yr)'"></strong>
             </label>
             <input
               type="range"
               x-model.number="sim.months"
-              @input.debounce.150ms="updateForecast()"
+              @input.debounce.120ms="updateForecast()"
               min="6"
               max="84"
               step="3"
-              class="w-full accent-sky-500 mt-1"
+              class="w-full accent-neutral-800 mt-2"
             />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Est. Interest AER (%)</label>
+            <label class="block text-xs font-medium text-neutral-600 mb-1">Est. AER (%)</label>
             <input
               type="number"
               x-model.number="sim.aer"
@@ -262,60 +263,60 @@
               min="0"
               max="12"
               step="0.25"
-              class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-sm text-white tabular-nums"
+              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
             />
           </div>
-          <div class="flex items-center">
-            <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <div class="flex items-end pb-1.5">
+            <label class="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer">
               <input
                 type="checkbox"
                 x-model="sim.lisaBonus"
                 @change="updateForecast()"
-                class="rounded bg-slate-900 border-slate-600 text-emerald-500"
+                class="rounded border-neutral-300 accent-forest-700"
               />
-              Include 25% UK LISA bonus (up to £1k/yr)
+              Include 25% LISA bonus
             </label>
           </div>
         </div>
 
-        <!-- Hero Projection Summary -->
-        <div class="mt-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-center tabular-nums">
-          <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3">
-            <div class="text-[11px] uppercase text-emerald-300/80" x-text="'Projected by ' + forecast.ending_date"></div>
-            <div class="text-2xl font-extrabold text-emerald-300 mt-0.5" x-text="fmtGbp(forecast.ending_balance_gbp)"></div>
+        <!-- Projection Summary Strip -->
+        <div class="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 py-3.5 px-4 rounded-md bg-neutral-50 border border-neutral-200/80 tabular-nums">
+          <div>
+            <div class="text-[11px] text-neutral-500" x-text="'Projected (' + forecast.ending_date + ')'"></div>
+            <div class="text-xl font-semibold text-forest-700 mt-0.5" x-text="fmtGbp(forecast.ending_balance_gbp)"></div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3">
-            <div class="text-[11px] uppercase text-slate-400">Your Contributions</div>
-            <div class="text-lg font-bold text-white mt-1" x-text="'+' + fmtGbp(forecast.total_contributed_gbp)"></div>
+          <div>
+            <div class="text-[11px] text-neutral-500">Contributions</div>
+            <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_contributed_gbp)"></div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3">
-            <div class="text-[11px] uppercase text-slate-400">Compounded Interest</div>
-            <div class="text-lg font-bold text-sky-300 mt-1" x-text="'+' + fmtGbp(forecast.total_interest_gbp)"></div>
+          <div>
+            <div class="text-[11px] text-neutral-500">Est. interest</div>
+            <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_interest_gbp)"></div>
           </div>
-          <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3">
-            <div class="text-[11px] uppercase text-slate-400">UK LISA Gov Bonus</div>
-            <div class="text-lg font-bold text-indigo-300 mt-1" x-text="'+' + fmtGbp(forecast.total_lisa_bonus_gbp)"></div>
+          <div>
+            <div class="text-[11px] text-neutral-500">LISA bonus</div>
+            <div class="text-base font-semibold text-ink mt-1" x-text="'+' + fmtGbp(forecast.total_lisa_bonus_gbp)"></div>
           </div>
         </div>
 
-        <!-- Projection Chart + Live Milestone ETAs -->
+        <!-- Chart + Milestones -->
         <div class="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div class="lg:col-span-2 h-72">
             <canvas id="forecastChart"></canvas>
           </div>
-          <div class="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 overflow-y-auto max-h-72">
-            <div class="text-xs font-semibold text-white mb-2">Milestone ETAs at Selected Pace</div>
-            <div class="space-y-2 text-xs tabular-nums">
+          <div class="border border-neutral-200 rounded-md p-3.5 overflow-y-auto max-h-72">
+            <div class="text-xs font-semibold text-ink pb-2 border-b border-neutral-100">Milestone ETAs at this pace</div>
+            <div class="divide-y divide-neutral-100 text-xs tabular-nums">
               <template x-for="m in forecast.milestones" :key="m.label">
-                <div class="flex items-center justify-between py-1.5 border-b border-slate-800/60 last:border-0">
+                <div class="py-2 flex items-center justify-between gap-2">
                   <div>
-                    <div class="text-slate-200 font-medium" x-text="m.label"></div>
-                    <div class="text-[11px] text-slate-500" x-text="'Need ' + fmtGbp(m.target_gbp)"></div>
+                    <div class="font-medium text-ink" x-text="m.label"></div>
+                    <div class="text-[11px] text-neutral-400" x-text="'Total ' + fmtGbp(m.target_gbp)"></div>
                   </div>
                   <span
-                    :class="m.is_reached ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-200'"
-                    class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
-                    x-text="m.is_reached ? 'Reached' : (m.months_needed !== null ? m.months_needed + 'm · ' + m.eta_label : m.eta_label)"
+                    :class="m.is_reached ? 'text-forest-700 font-semibold' : 'text-neutral-700 font-medium'"
+                    class="text-[11px] whitespace-nowrap"
+                    x-text="m.is_reached ? 'Reached' : (m.months_needed !== null ? m.months_needed + ' mo · ' + m.eta_label : m.eta_label)"
                   ></span>
                 </div>
               </template>
@@ -324,7 +325,7 @@
         </div>
       </div>
 
-      <!-- Multi-Property Goal Scenarios (HTMX Partial) -->
+      <!-- Multi-Property Goal Scenarios -->
       {% include "partials/goals_panel.html" %}
     </section>
 
@@ -338,13 +339,13 @@
     <!-- ================================================================ -->
     <!-- TAB 4: DATA CONTROLS, STARLING SYNC & AMEX UPLOAD                -->
     <!-- ================================================================ -->
-    <section x-show="tab === 'data'" x-cloak class="space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <!-- Starling API Sync + dbt 2.0 Rebuild -->
-        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-          <h3 class="text-base font-semibold text-white">Starling Bank Live Sync &amp; dbt 2.0 Rebuild</h3>
-          <p class="text-xs text-slate-400 mt-0.5">
-            Queries read-only Starling API v2 using your local <code>STARLING_PAT</code> in <code>.env</code>, saves settled feed items into git-ignored <code>data/private/</code>, and executes <code>dbt seed → dbt run → dbt test</code>.
+    <section x-show="tab === 'data'" x-cloak class="space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Starling Sync -->
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <h3 class="text-sm font-semibold text-ink">Starling sync &amp; dbt rebuild</h3>
+          <p class="text-xs text-neutral-500 mt-0.5">
+            Fetches settled transactions from Starling API v2 into git-ignored <code>data/private/</code> using your local <code>STARLING_PAT</code>, then runs dbt seed, run, and tests.
           </p>
 
           <form
@@ -355,52 +356,52 @@
           >
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs text-slate-400 mb-1">From Date</label>
+                <label class="block text-xs font-medium text-neutral-600 mb-1">From</label>
                 <input
                   type="date"
                   name="from_date"
                   value="2026-01-01"
                   required
-                  class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                  class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
                 />
               </div>
               <div>
-                <label class="block text-xs text-slate-400 mb-1">To Date</label>
+                <label class="block text-xs font-medium text-neutral-600 mb-1">To</label>
                 <input
                   type="date"
                   name="to_date"
                   value="{{ today }}"
                   required
-                  class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white"
+                  class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
                 />
               </div>
             </div>
-            <div class="flex flex-wrap items-center gap-3 pt-1">
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="submit"
-                class="rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm px-4 py-2 transition"
+                class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-4 py-2 transition"
               >
-                ↻ Sync Starling &amp; Rebuild
+                Sync Starling &amp; rebuild
               </button>
               <button
                 type="button"
                 hx-post="/actions/rebuild-dbt"
                 hx-target="#global-sync-status"
                 hx-swap="innerHTML"
-                class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm px-4 py-2 transition"
+                class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink font-medium text-xs px-3.5 py-2 transition"
               >
-                Run dbt 2.0 + Tests Only
+                Rebuild dbt only
               </button>
-              <span class="htmx-indicator text-xs text-sky-300 items-center gap-1.5">Running Starling / dbt 2.0...</span>
+              <span class="htmx-indicator text-xs text-neutral-500">Running...</span>
             </div>
           </form>
         </div>
 
         <!-- Upload Amex CSV -->
-        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-          <h3 class="text-base font-semibold text-white">Upload UK Amex CSV Export</h3>
-          <p class="text-xs text-slate-400 mt-0.5">
-            Drop a UK Amex CSV (with or without Extended Details). Saved strictly inside git-ignored <code>data/private/</code> and immediately ingested into DuckDB via dbt 2.0.
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <h3 class="text-sm font-semibold text-ink">Import Amex CSV</h3>
+          <p class="text-xs text-neutral-500 mt-0.5">
+            Upload a UK Amex statement export. Saved locally in git-ignored <code>data/private/</code> and ingested into DuckDB.
           </p>
 
           <form
@@ -415,50 +416,59 @@
               name="amex_file"
               accept=".csv"
               required
-              class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-500/20 file:text-indigo-200 hover:file:bg-indigo-500/30 bg-slate-950 border border-slate-700 rounded-lg p-1.5"
+              class="block w-full text-xs text-neutral-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-neutral-300 file:text-xs file:font-medium file:bg-neutral-50 file:text-ink hover:file:bg-neutral-100 border border-neutral-300 rounded-md p-1.5"
             />
             <div class="flex items-center justify-between pt-1">
-              <span class="htmx-indicator text-xs text-indigo-300">Uploading &amp; rebuilding dbt...</span>
+              <span class="htmx-indicator text-xs text-neutral-500">Uploading &amp; rebuilding...</span>
               <button
                 type="submit"
-                class="rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm px-4 py-2 transition"
+                class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-4 py-2 transition"
               >
-                Upload Amex CSV &amp; Rebuild
+                Upload &amp; rebuild
               </button>
             </div>
           </form>
 
-          <!-- Loaded Sources Summary -->
-          <div class="mt-4 pt-3 border-t border-slate-800 grid grid-cols-2 gap-2 text-xs tabular-nums">
+          <div class="mt-4 pt-3 border-t border-neutral-100 grid grid-cols-2 gap-3 text-xs tabular-nums">
             {% for src in source_counts %}
-            <div class="rounded-lg bg-slate-950/60 border border-slate-800 px-3 py-2">
-              <div class="uppercase text-[10px] text-slate-400">{{ src.source_system }}</div>
-              <div class="font-semibold text-white">{{ src.tx_count }} active tx</div>
-              <div class="text-[11px] text-slate-500">{{ src.min_date }} → {{ src.max_date }}</div>
+            <div>
+              <div class="text-neutral-400 capitalize">{{ src.source_system }}</div>
+              <div class="font-medium text-ink">{{ src.tx_count }} active tx</div>
+              <div class="text-[11px] text-neutral-400">{{ src.min_date }} to {{ src.max_date }}</div>
             </div>
             {% endfor %}
           </div>
         </div>
       </div>
 
-      <!-- Account Snapshots Logger & Table -->
+      <!-- Snapshots Logger & History -->
       {% include "partials/snapshots_table.html" %}
     </section>
   </main>
 </div>
 
 <script>
-  function depositApp(initial) {
+  function depositApp() {
+    const bootstrapEl = document.getElementById('dashboard-bootstrap');
+    const initial = bootstrapEl ? JSON.parse(bootstrapEl.textContent) : {
+      startingDeposit: 0,
+      startingNetWorth: 0,
+      defaultMonthly: 1000,
+      charts: { cashflow: { labels: [], income: [], spending: [], net: [] }, category: { labels: [], values: [] }, net_worth: { labels: [], deposit: [], investments: [], total: [] } }
+    };
+
+    const validTabs = ['overview', 'goals', 'budgeting', 'data'];
+    const initialHash = window.location.hash.replace('#', '');
     let forecastChartInstance = null;
 
     return {
-      tab: 'overview',
+      tab: validTabs.includes(initialHash) ? initialHash : 'overview',
       startingDeposit: initial.startingDeposit,
       startingNetWorth: initial.startingNetWorth,
       chartsData: initial.charts,
       sim: {
         starting: initial.startingDeposit,
-        monthly: Math.round(initial.defaultMonthly / 50) * 50 || 1000,
+        monthly: Math.max(100, Math.round((initial.defaultMonthly || 1000) / 50) * 50),
         months: 36,
         aer: 4.5,
         lisaBonus: true,
@@ -474,14 +484,39 @@
         milestones: [],
       },
 
+      init() {
+        this.$nextTick(() => {
+          this.initCharts();
+          if (this.tab === 'goals') {
+            this.updateForecast();
+          }
+        });
+        window.addEventListener('hashchange', () => {
+          const h = window.location.hash.replace('#', '');
+          if (validTabs.includes(h)) {
+            this.tab = h;
+            if (h === 'goals') this.$nextTick(() => this.updateForecast());
+          }
+        });
+      },
+
+      setTab(name) {
+        if (!validTabs.includes(name)) return;
+        this.tab = name;
+        history.replaceState(null, '', '#' + name);
+        if (name === 'goals') {
+          this.$nextTick(() => this.updateForecast());
+        }
+      },
+
       fmtGbp(val) {
         const num = Number(val || 0);
         return '£' + Math.round(num).toLocaleString('en-GB');
       },
 
       initCharts() {
-        const gridColor = 'rgba(148, 163, 184, 0.12)';
-        const tickColor = '#94a3b8';
+        const gridColor = '#F1F5F9';
+        const tickColor = '#6B7280';
 
         // 1. Cashflow Chart
         const cfEl = document.getElementById('cashflowChart');
@@ -491,18 +526,18 @@
             data: {
               labels: this.chartsData.cashflow.labels,
               datasets: [
-                { label: 'Income', data: this.chartsData.cashflow.income, backgroundColor: 'rgba(16, 185, 129, 0.75)', borderRadius: 6 },
-                { label: 'Active Spending', data: this.chartsData.cashflow.spending, backgroundColor: 'rgba(244, 63, 94, 0.7)', borderRadius: 6 },
-                { label: 'Net Cashflow', data: this.chartsData.cashflow.net, type: 'line', borderColor: '#38bdf8', backgroundColor: '#38bdf8', tension: 0.3, borderWidth: 2, pointRadius: 3 },
+                { label: 'Income', data: this.chartsData.cashflow.income, backgroundColor: '#14532D', borderRadius: 3 },
+                { label: 'Active spend', data: this.chartsData.cashflow.spending, backgroundColor: '#CBD5E1', borderRadius: 3 },
+                { label: 'Net', data: this.chartsData.cashflow.net, type: 'line', borderColor: '#14171A', backgroundColor: '#14171A', tension: 0.25, borderWidth: 1.75, pointRadius: 2.5 },
               ],
             },
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+              plugins: { legend: { align: 'end', labels: { color: '#4B5563', boxWidth: 10, font: { size: 11 } } } },
               scales: {
-                x: { ticks: { color: tickColor }, grid: { color: gridColor } },
-                y: { ticks: { color: tickColor, callback: v => '£' + v.toLocaleString() }, grid: { color: gridColor } },
+                x: { ticks: { color: tickColor, font: { size: 11 } }, grid: { display: false } },
+                y: { ticks: { color: tickColor, font: { size: 11 }, callback: v => '£' + v.toLocaleString() }, grid: { color: gridColor } },
               },
             },
           });
@@ -517,20 +552,21 @@
               labels: this.chartsData.category.labels,
               datasets: [{
                 data: this.chartsData.category.values,
-                backgroundColor: ['#10b981', '#6366f1', '#f59e0b', '#38bdf8', '#ec4899', '#a855f7', '#14b8a6', '#64748b'],
-                borderWidth: 0,
+                backgroundColor: ['#14532D', '#334155', '#64748B', '#94A3B8', '#B45309', '#475569', '#0F766E', '#CBD5E1'],
+                borderColor: '#FFFFFF',
+                borderWidth: 2,
               }],
             },
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              cutout: '62%',
-              plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1', font: { size: 11 }, boxWidth: 10 } } },
+              cutout: '66%',
+              plugins: { legend: { position: 'bottom', labels: { color: '#4B5563', font: { size: 11 }, boxWidth: 10 } } },
             },
           });
         }
 
-        // 3. Net Worth Stacked Area / Bar
+        // 3. Net Worth Split
         const nwEl = document.getElementById('netWorthChart');
         if (nwEl) {
           const singlePoint = this.chartsData.net_worth.labels.length <= 1;
@@ -540,30 +576,32 @@
               labels: this.chartsData.net_worth.labels,
               datasets: [
                 {
-                  label: 'House Deposit Fund',
+                  label: 'House deposit fund',
                   data: this.chartsData.net_worth.deposit,
-                  borderColor: '#10b981',
-                  backgroundColor: 'rgba(16, 185, 129, 0.25)',
-                  fill: true,
-                  tension: 0.25,
+                  borderColor: '#14532D',
+                  backgroundColor: singlePoint ? '#14532D' : 'rgba(20, 83, 45, 0.14)',
+                  fill: !singlePoint,
+                  tension: 0.2,
+                  borderRadius: singlePoint ? 3 : 0,
                 },
                 {
-                  label: 'Long-Term Investments (S&S ISA)',
+                  label: 'Long-term investments',
                   data: this.chartsData.net_worth.investments,
-                  borderColor: '#818cf8',
-                  backgroundColor: 'rgba(129, 140, 248, 0.25)',
-                  fill: true,
-                  tension: 0.25,
+                  borderColor: '#64748B',
+                  backgroundColor: singlePoint ? '#94A3B8' : 'rgba(100, 116, 139, 0.16)',
+                  fill: !singlePoint,
+                  tension: 0.2,
+                  borderRadius: singlePoint ? 3 : 0,
                 },
               ],
             },
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+              plugins: { legend: { align: 'end', labels: { color: '#4B5563', boxWidth: 10, font: { size: 11 } } } },
               scales: {
-                x: { stacked: singlePoint, ticks: { color: tickColor }, grid: { color: gridColor } },
-                y: { stacked: true, ticks: { color: tickColor, callback: v => '£' + v.toLocaleString() }, grid: { color: gridColor } },
+                x: { stacked: singlePoint, ticks: { color: tickColor, font: { size: 11 } }, grid: { display: false } },
+                y: { stacked: true, ticks: { color: tickColor, font: { size: 11 }, callback: v => '£' + v.toLocaleString() }, grid: { color: gridColor } },
               },
             },
           });
@@ -589,15 +627,15 @@
         if (!el) return;
         if (forecastChartInstance) forecastChartInstance.destroy();
 
-        const gridColor = 'rgba(148, 163, 184, 0.12)';
-        const tickColor = '#94a3b8';
-        const palette = ['#f59e0b', '#38bdf8', '#a855f7', '#fb7185'];
+        const gridColor = '#F1F5F9';
+        const tickColor = '#6B7280';
+        const palette = ['#B45309', '#475569', '#0F766E', '#7C2D12'];
         const milestoneLines = (this.forecast.milestones || []).slice(0, 4).map((m, idx) => ({
           label: m.label,
           data: this.forecast.labels.map(() => m.target_gbp),
           borderColor: palette[idx % palette.length],
-          borderDash: [6, 4],
-          borderWidth: 1.5,
+          borderDash: [5, 4],
+          borderWidth: 1.25,
           pointRadius: 0,
           fill: false,
         }));
@@ -608,13 +646,13 @@
             labels: this.forecast.labels,
             datasets: [
               {
-                label: 'Projected Balance (£)',
+                label: 'Projected balance',
                 data: this.forecast.balances,
-                borderColor: '#10b981',
-                backgroundColor: 'rgba(16, 185, 129, 0.18)',
+                borderColor: '#14532D',
+                backgroundColor: 'rgba(20, 83, 45, 0.10)',
                 fill: true,
-                tension: 0.25,
-                borderWidth: 2.5,
+                tension: 0.2,
+                borderWidth: 2,
                 pointRadius: 0,
                 pointHoverRadius: 4,
               },
@@ -624,10 +662,10 @@
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+            plugins: { legend: { position: 'bottom', labels: { color: '#4B5563', boxWidth: 10, font: { size: 11 } } } },
             scales: {
-              x: { ticks: { color: tickColor, maxTicksLimit: 8 }, grid: { color: gridColor } },
-              y: { ticks: { color: tickColor, callback: v => '£' + v.toLocaleString() }, grid: { color: gridColor } },
+              x: { ticks: { color: tickColor, maxTicksLimit: 8, font: { size: 11 } }, grid: { display: false } },
+              y: { ticks: { color: tickColor, font: { size: 11 }, callback: v => '£' + v.toLocaleString() }, grid: { color: gridColor } },
             },
           },
         });

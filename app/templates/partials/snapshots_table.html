@@ -1,14 +1,14 @@
 <div id="snapshots-section" class="space-y-5">
   {% include "partials/sync_status.html" %}
 
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
     <!-- Log Live Account Balances Form -->
-    <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-      <h3 class="text-base font-semibold text-white">Log Live Savings / ISA Balances</h3>
-      <p class="text-xs text-slate-400 mt-0.5">
-        Writes cleanly in ISO <code>YYYY-MM-DD</code> format (no Excel date mangling!) to
+    <div class="bg-white border border-neutral-200 rounded-lg p-5">
+      <h3 class="text-sm font-semibold text-ink">Log savings &amp; ISA balances</h3>
+      <p class="text-xs text-neutral-500 mt-0.5">
+        Saves ISO <code>YYYY-MM-DD</code> rows to
         <code>{{ 'data/private/account_snapshots.csv' if mode == 'private' else 'dbt_project/seeds/account_snapshots.csv' }}</code>
-        and rebuilds DuckDB + dbt 2.0 immediately.
+        and rebuilds DuckDB.
       </p>
 
       <form
@@ -18,18 +18,18 @@
         class="mt-4 space-y-3"
       >
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Snapshot Date</label>
+          <label class="block text-xs font-medium text-neutral-600 mb-1">Snapshot date</label>
           <input
             type="date"
             name="snapshot_date"
             value="{{ today }}"
             required
-            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+            class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
           />
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Tembo LISA (£) <span class="text-emerald-400">· Deposit</span></label>
+            <label class="block text-xs font-medium text-neutral-600 mb-1">Tembo LISA (£)</label>
             <input
               type="number"
               name="tembo_lisa"
@@ -37,11 +37,11 @@
               min="0"
               required
               value="{{ '%.2f' | format(latest_balances.tembo_lisa) }}"
-              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white tabular-nums focus:border-emerald-500 focus:outline-none"
+              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
             />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">T212 Cash ISA (£) <span class="text-emerald-400">· Deposit</span></label>
+            <label class="block text-xs font-medium text-neutral-600 mb-1">T212 Cash ISA (£)</label>
             <input
               type="number"
               name="t212_cash_isa"
@@ -49,11 +49,11 @@
               min="0"
               required
               value="{{ '%.2f' | format(latest_balances.t212_cash_isa) }}"
-              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white tabular-nums focus:border-emerald-500 focus:outline-none"
+              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
             />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">T212 S&amp;S ISA (£) <span class="text-indigo-400">· Invest</span></label>
+            <label class="block text-xs font-medium text-neutral-600 mb-1">T212 S&amp;S ISA (£)</label>
             <input
               type="number"
               name="t212_stocks_isa"
@@ -61,49 +61,45 @@
               min="0"
               required
               value="{{ '%.2f' | format(latest_balances.t212_stocks_isa) }}"
-              class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white tabular-nums focus:border-emerald-500 focus:outline-none"
+              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
             />
           </div>
         </div>
-        <div class="pt-1 flex items-center justify-end gap-3">
-          <span class="htmx-indicator text-xs text-emerald-300 items-center gap-1.5">Saving &amp; rebuilding dbt...</span>
+        <div class="pt-2 flex items-center justify-end gap-3">
+          <span class="htmx-indicator text-xs text-neutral-500">Saving &amp; rebuilding...</span>
           <button
             type="submit"
-            class="rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm px-4 py-2 transition"
+            class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-4 py-2 transition"
           >
-            Save Snapshot &amp; Rebuild
+            Save snapshot
           </button>
         </div>
       </form>
     </div>
 
     <!-- Snapshot History Table -->
-    <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
-      <h3 class="text-base font-semibold text-white">Saved Account Snapshots</h3>
-      <p class="text-xs text-slate-400 mt-0.5">Latest balance entries stored in <code>silver.stg_account_snapshots</code>.</p>
+    <div class="bg-white border border-neutral-200 rounded-lg p-5">
+      <h3 class="text-sm font-semibold text-ink">Recorded snapshots</h3>
+      <p class="text-xs text-neutral-500 mt-0.5">Latest entries from <code>silver.stg_account_snapshots</code>.</p>
       <div class="mt-3 overflow-x-auto max-h-72 overflow-y-auto">
         <table class="w-full text-left text-xs tabular-nums">
-          <thead class="text-slate-400 border-b border-slate-800 sticky top-0 bg-slate-900">
+          <thead class="text-neutral-500 border-b border-neutral-200 sticky top-0 bg-white">
             <tr>
-              <th class="py-2 pr-3">Date</th>
-              <th class="py-2 pr-3">Account</th>
-              <th class="py-2 pr-3">Bucket</th>
-              <th class="py-2 text-right">Balance</th>
+              <th class="py-2 pr-3 font-medium">Date</th>
+              <th class="py-2 pr-3 font-medium">Account</th>
+              <th class="py-2 pr-3 font-medium">Classification</th>
+              <th class="py-2 text-right font-medium">Balance</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-800/60">
+          <tbody class="divide-y divide-neutral-100">
             {% for s in snapshots %}
             <tr>
-              <td class="py-2 pr-3 text-slate-300">{{ s.snapshot_date }}</td>
-              <td class="py-2 pr-3 font-medium text-white">{{ s.account_name }} <span class="text-slate-500">({{ s.account_type }})</span></td>
-              <td class="py-2 pr-3">
-                {% if s.is_house_deposit_eligible %}
-                <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">Deposit</span>
-                {% else %}
-                <span class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300">Long-Term</span>
-                {% endif %}
+              <td class="py-2 pr-3 text-neutral-500">{{ s.snapshot_date }}</td>
+              <td class="py-2 pr-3 font-medium text-ink">{{ s.account_name }} <span class="font-normal text-neutral-400">({{ s.account_type }})</span></td>
+              <td class="py-2 pr-3 text-neutral-600">
+                {{ 'House deposit' if s.is_house_deposit_eligible else 'Long-term' }}
               </td>
-              <td class="py-2 text-right font-semibold text-white">{{ s.balance_gbp | gbp(2) }}</td>
+              <td class="py-2 text-right font-semibold text-ink">{{ s.balance_gbp | gbp(2) }}</td>
             </tr>
             {% endfor %}
           </tbody>
