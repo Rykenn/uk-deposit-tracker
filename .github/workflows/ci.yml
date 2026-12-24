@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  lakehouse-and-app:
+    name: dbt 2.0 Lakehouse & PyHAT Smoke Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and provision Python 3.14
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies from uv.lock
+        run: uv sync --locked
+
+      - name: Generate synthetic UK demo data
+        run: uv run python scripts/generate_demo_data.py
+
+      - name: Run dbt 2.0 Medallion pipeline & 83 data quality tests
+        working-directory: dbt_project
+        env:
+          DBT_DATA_DIR: ../data/demo
+        run: |
+          uv run dbt seed --profiles-dir .
+          uv run dbt run --profiles-dir .
+          uv run dbt test --profiles-dir .
+
+      - name: Verify OLAP + OLTP hybrid serving layer & PyHAT endpoints
+        run: uv run python scripts/ci_smoke_test.py

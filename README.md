@@ -1,5 +1,7 @@
 # uk-deposit-tracker
 
+[![CI](https://github.com/Rykenn/uk-deposit-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/Rykenn/uk-deposit-tracker/actions/workflows/ci.yml)
+
 A local-first **Personal Finance Lakehouse** built with **Python 3.14**, **uv**, **DuckDB**, and **dbt 2.0 (`dbt-oss`)** to track UK active spending, ISA/LISA tax-year allowances, total net worth, and house deposit velocity — designed to be showcased publicly with **zero real personal data**.
 
 > **dbt 2.0 Note:** dbt 2.0 (`dbt-oss`, the Apache 2.0 open-source Rust engine succeeding legacy `dbt-core` 1.x) ships with a **built-in DuckDB adapter** via ADBC, so no separate `dbt-duckdb` plugin is required.
