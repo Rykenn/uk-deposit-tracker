@@ -10,7 +10,7 @@ Each spec is scoped to be implemented on its own feature branch, verified by Git
 
 | # | Spec | Branch Name | Primary Layers | Status |
 | :- | :--- | :--- | :--- | :--- |
-| 01 | [Sidebar Layout & Page Context Headers](01-sidebar-layout-and-page-headers.md) | `feat/sidebar-layout` | PyHAT UI | Planned |
+| 01 | [Sidebar Layout & Page Context Headers](01-sidebar-layout-and-page-headers.md) | `feat/sidebar-layout` | PyHAT UI | Implemented |
 | 02 | [Transactions Ledger & Per-Transaction Overrides](02-transactions-ledger-and-overrides.md) | `feat/transactions-ledger` | OLTP + Serving + PyHAT | Planned |
 | 03 | [Rollover Budgets & Monthly Pacing](03-rollover-budgets-and-monthly-pacing.md) | `feat/rollover-budgets` | OLTP + Serving + PyHAT | Planned |
 | 04 | [Recurring Bills & Spending Alerts](04-recurring-bills-and-spending-alerts.md) | `feat/recurring-bills-alerts` | OLAP (dbt Gold) + PyHAT | Planned |
