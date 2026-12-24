@@ -13,7 +13,7 @@
 <div
   x-data="depositApp()"
   x-init="init()"
-  @refresh-goals.window="updateForecast()"
+  @refresh-goals.window="updateForecast(false)"
   class="min-h-screen flex flex-col"
 >
   <!-- Flat Editorial Header -->
@@ -608,7 +608,7 @@
         }
       },
 
-      async updateForecast() {
+      async updateForecast(syncGoalsPanel = true) {
         const params = new URLSearchParams({
           starting_balance: this.sim.starting,
           monthly_contribution: this.sim.monthly,
@@ -616,7 +616,12 @@
           annual_aer_pct: this.sim.aer,
           include_lisa_bonus: this.sim.lisaBonus,
         });
-        const resp = await fetch('/api/forecast?' + params.toString());
+        const qs = params.toString();
+        const tasks = [fetch('/api/forecast?' + qs)];
+        if (syncGoalsPanel && window.htmx) {
+          tasks.push(htmx.ajax('GET', '/partials/goals?' + qs, { target: '#goals-panel', swap: 'outerHTML' }));
+        }
+        const [resp] = await Promise.all(tasks);
         if (!resp.ok) return;
         this.forecast = await resp.json();
         this.renderForecastChart();

@@ -1,3 +1,10 @@
+{% set assumptions = goal_assumptions if goal_assumptions is defined else {
+  'starting_balance': current_deposit_gbp,
+  'monthly_contribution': default_monthly_savings,
+  'horizon_months': 36,
+  'annual_aer_pct': 4.5,
+  'include_lisa_bonus': true
+} %}
 <div id="goals-panel" class="space-y-5">
   {% if goal_notice %}
   <div class="rounded-lg bg-forest-50 border border-forest-100 px-4 py-2.5 text-sm text-forest-800">
@@ -5,7 +12,18 @@
   </div>
   {% endif %}
 
-  <!-- Multi-Property Comparison Table / Cards -->
+  <!-- Live Assumptions Indicator -->
+  <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 tabular-nums">
+    <span class="font-semibold text-ink">Property goal scenarios</span>
+    <span>
+      Modelled at <strong class="text-ink">{{ assumptions.monthly_contribution | gbp(0) }}/mo</strong>
+      · <strong class="text-ink">{{ "%.2f" | format(assumptions.annual_aer_pct) }}% AER</strong>
+      · {{ 'LISA bonus on' if assumptions.include_lisa_bonus else 'LISA bonus off' }}
+      · {{ assumptions.horizon_months }} mo horizon (from {{ assumptions.starting_balance | gbp(0) }})
+    </span>
+  </div>
+
+  <!-- Multi-Property Comparison Cards -->
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
     {% for g in goals %}
     <div class="bg-white border border-neutral-200 rounded-lg p-5 flex flex-col justify-between">
@@ -19,13 +37,18 @@
             {% if not g.lisa_eligible %}
             <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">Over £450k LISA cap</span>
             {% endif %}
-            <button
-              hx-post="/goals/delete/{{ g.id }}"
-              hx-target="#goals-panel"
-              hx-swap="outerHTML"
-              class="text-xs text-neutral-400 hover:text-red-600 px-1 py-0.5 transition"
-              title="Remove scenario"
-            >Remove</button>
+            <form hx-post="/goals/delete/{{ g.id }}" hx-target="#goals-panel" hx-swap="outerHTML">
+              <input type="hidden" name="starting_balance" value="{{ assumptions.starting_balance }}" />
+              <input type="hidden" name="monthly_contribution" value="{{ assumptions.monthly_contribution }}" />
+              <input type="hidden" name="horizon_months" value="{{ assumptions.horizon_months }}" />
+              <input type="hidden" name="annual_aer_pct" value="{{ assumptions.annual_aer_pct }}" />
+              <input type="hidden" name="include_lisa_bonus" value="{{ 'true' if assumptions.include_lisa_bonus else 'false' }}" />
+              <button
+                type="submit"
+                class="text-xs text-neutral-400 hover:text-red-600 px-1 py-0.5 transition"
+                title="Remove scenario"
+              >Remove</button>
+            </form>
           </div>
         </div>
 
@@ -48,7 +71,8 @@
         <!-- Deposit Tiers (e.g. 10% & 15%) -->
         <div class="mt-4 space-y-3">
           {% for t in g.tiers %}
-          <div class="rounded-md bg-neutral-50 border border-neutral-200/80 p-3">
+          {% set within_horizon = (t.months_needed is not none and t.months_needed <= assumptions.horizon_months) %}
+          <div class="rounded-md bg-neutral-50 border {{ 'border-forest-100 bg-forest-50/40' if within_horizon and not t.is_reached else 'border-neutral-200/80' }} p-3">
             <div class="flex items-baseline justify-between text-xs">
               <span class="font-semibold text-ink">
                 {{ "%.0f" | format(t.deposit_pct) }}% deposit <span class="font-normal text-neutral-500">({{ t.deposit_gbp | gbp(0) }})</span>
@@ -57,7 +81,7 @@
             </div>
             <div class="mt-2 h-1.5 w-full rounded-full bg-neutral-200 overflow-hidden">
               <div
-                class="h-full rounded-full {{ 'bg-forest-600' if t.is_reached else 'bg-neutral-800' }}"
+                class="h-full rounded-full {{ 'bg-forest-600' if t.is_reached or within_horizon else 'bg-neutral-700' }}"
                 style="width: {{ t.pct_funded }}%"
               ></div>
             </div>
@@ -70,7 +94,7 @@
                   · <strong class="text-forest-700">Funded</strong>
                 {% endif %}
               </span>
-              <span class="font-medium text-neutral-700">
+              <span class="font-medium {{ 'text-forest-700' if within_horizon else 'text-neutral-600' }}">
                 {% if t.is_reached %}
                   Ready
                 {% elif t.months_needed is not none %}
@@ -100,6 +124,12 @@
       hx-swap="outerHTML"
       class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
     >
+      <input type="hidden" name="starting_balance" value="{{ assumptions.starting_balance }}" />
+      <input type="hidden" name="monthly_contribution" value="{{ assumptions.monthly_contribution }}" />
+      <input type="hidden" name="horizon_months" value="{{ assumptions.horizon_months }}" />
+      <input type="hidden" name="annual_aer_pct" value="{{ assumptions.annual_aer_pct }}" />
+      <input type="hidden" name="include_lisa_bonus" value="{{ 'true' if assumptions.include_lisa_bonus else 'false' }}" />
+
       <div class="lg:col-span-2">
         <label class="block text-xs font-medium text-neutral-600 mb-1">Label</label>
         <input

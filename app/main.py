@@ -116,6 +116,39 @@ def partial_kpis(request: Request, data_mode: str | None = Cookie(default=None))
     return templates.TemplateResponse(request=request, name="partials/kpi_cards.html", context=ctx)
 
 
+@app.get("/partials/goals", response_class=HTMLResponse)
+def partial_goals(
+    request: Request,
+    starting_balance: float | None = None,
+    monthly_contribution: float | None = None,
+    horizon_months: int = 36,
+    annual_aer_pct: float = 4.5,
+    include_lisa_bonus: bool = True,
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    ctx = services.get_dashboard_data(mode)
+    start_bal = float(starting_balance) if starting_balance is not None else ctx["current_deposit_gbp"]
+    monthly_rate = float(monthly_contribution) if monthly_contribution is not None else ctx["default_monthly_savings"]
+
+    ctx["goals"] = services.evaluate_goals(
+        goals=services.load_goals(mode),
+        current_deposit_gbp=start_bal,
+        monthly_savings_rate=monthly_rate,
+        annual_aer_pct=annual_aer_pct,
+        include_lisa_bonus=include_lisa_bonus,
+    )
+    ctx["goal_assumptions"] = {
+        "starting_balance": start_bal,
+        "monthly_contribution": monthly_rate,
+        "horizon_months": horizon_months,
+        "annual_aer_pct": annual_aer_pct,
+        "include_lisa_bonus": include_lisa_bonus,
+    }
+    ctx["request"] = request
+    return templates.TemplateResponse(request=request, name="partials/goals_panel.html", context=ctx)
+
+
 # ---------------------------------------------------------------------------
 # Multi-Goal Planner CRUD (HTMX)
 # ---------------------------------------------------------------------------
@@ -130,7 +163,11 @@ def add_goal(
     estimated_fees_gbp: float = Form(4000.0),
     post_exchange_buffer_gbp: float = Form(5000.0),
     include_uk_ftb_sdlt: str | None = Form(None),
-    monthly_savings_rate: float | None = Form(None),
+    starting_balance: float | None = Form(None),
+    monthly_contribution: float | None = Form(None),
+    horizon_months: int = Form(36),
+    annual_aer_pct: float = Form(4.5),
+    include_lisa_bonus: str | None = Form("true"),
     data_mode: str | None = Cookie(default=None),
 ):
     mode = _resolve_mode(data_mode)
@@ -160,12 +197,24 @@ def add_goal(
     services.save_goals(mode, goals)
 
     ctx = services.get_dashboard_data(mode)
-    if monthly_savings_rate and monthly_savings_rate > 0:
-        ctx["goals"] = services.evaluate_goals(
-            goals=goals,
-            current_deposit_gbp=ctx["current_deposit_gbp"],
-            monthly_savings_rate=monthly_savings_rate,
-        )
+    start_bal = float(starting_balance) if starting_balance is not None else ctx["current_deposit_gbp"]
+    monthly_rate = float(monthly_contribution) if monthly_contribution is not None else ctx["default_monthly_savings"]
+    lisa_on = str(include_lisa_bonus).lower() in ("true", "1", "yes", "on")
+
+    ctx["goals"] = services.evaluate_goals(
+        goals=goals,
+        current_deposit_gbp=start_bal,
+        monthly_savings_rate=monthly_rate,
+        annual_aer_pct=annual_aer_pct,
+        include_lisa_bonus=lisa_on,
+    )
+    ctx["goal_assumptions"] = {
+        "starting_balance": start_bal,
+        "monthly_contribution": monthly_rate,
+        "horizon_months": horizon_months,
+        "annual_aer_pct": annual_aer_pct,
+        "include_lisa_bonus": lisa_on,
+    }
     ctx["request"] = request
     ctx["goal_notice"] = f"Added goal scenario '{label.strip()}'."
     resp = templates.TemplateResponse(request=request, name="partials/goals_panel.html", context=ctx)
@@ -174,12 +223,39 @@ def add_goal(
 
 
 @app.post("/goals/delete/{goal_id}", response_class=HTMLResponse)
-def delete_goal(request: Request, goal_id: str, data_mode: str | None = Cookie(default=None)):
+def delete_goal(
+    request: Request,
+    goal_id: str,
+    starting_balance: float | None = Form(None),
+    monthly_contribution: float | None = Form(None),
+    horizon_months: int = Form(36),
+    annual_aer_pct: float = Form(4.5),
+    include_lisa_bonus: str | None = Form("true"),
+    data_mode: str | None = Cookie(default=None),
+):
     mode = _resolve_mode(data_mode)
     goals = [g for g in services.load_goals(mode) if g.get("id") != goal_id]
     services.save_goals(mode, goals)
 
     ctx = services.get_dashboard_data(mode)
+    start_bal = float(starting_balance) if starting_balance is not None else ctx["current_deposit_gbp"]
+    monthly_rate = float(monthly_contribution) if monthly_contribution is not None else ctx["default_monthly_savings"]
+    lisa_on = str(include_lisa_bonus).lower() in ("true", "1", "yes", "on")
+
+    ctx["goals"] = services.evaluate_goals(
+        goals=goals,
+        current_deposit_gbp=start_bal,
+        monthly_savings_rate=monthly_rate,
+        annual_aer_pct=annual_aer_pct,
+        include_lisa_bonus=lisa_on,
+    )
+    ctx["goal_assumptions"] = {
+        "starting_balance": start_bal,
+        "monthly_contribution": monthly_rate,
+        "horizon_months": horizon_months,
+        "annual_aer_pct": annual_aer_pct,
+        "include_lisa_bonus": lisa_on,
+    }
     ctx["request"] = request
     ctx["goal_notice"] = "Removed goal scenario."
     resp = templates.TemplateResponse(request=request, name="partials/goals_panel.html", context=ctx)
