@@ -120,6 +120,18 @@ uv run dbt run --profiles-dir .
 uv run dbt test --profiles-dir .
 ```
 
+### 4. Launch the PyHAT Web Dashboard (FastAPI + HTMX + Alpine.js + Tailwind + Chart.js)
+
+```bash
+uv run uvicorn app.main:app --reload
+```
+
+Open `http://127.0.0.1:8000` to view:
+- **Overview**: Eligible deposit fund vs. net worth split, UK ISA/LISA allowances, active monthly cashflow, category mix, and excluded transfers.
+- **Goals & Forecast**: Multi-property house goal matrix (10% & 15% deposit tiers + buying fees + UK FTB Stamp Duty + post-exchange cash cushion) and a goal-independent compounding time-horizon forecaster.
+- **Budgeting & Rules**: Editable monthly category budgets and one-click triage for uncategorised merchants (saved to git-ignored `data/private/custom_category_rules.csv` in Private Mode).
+- **Data & Sync**: Live account balance snapshot form, Amex CSV upload, Demo/Private toggle, and an on-demand Starling API + dbt 2.0 rebuild button.
+
 ---
 
 ## Switching to Your Real Private Data

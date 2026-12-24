@@ -52,6 +52,37 @@ active_cashflow as (
     )
 ),
 
+{% if var('data_dir') == '../data/demo' %}
+category_rules_all as (
+    select
+        lower(trim(keyword)) as keyword,
+        trim(category) as category,
+        cast(priority as integer) as priority
+    from {{ ref('category_rules') }}
+),
+{% else %}
+category_rules_all as (
+    select
+        lower(trim(keyword)) as keyword,
+        trim(category) as category,
+        cast(priority as integer) as priority
+    from {{ ref('category_rules') }}
+
+    union all
+
+    select
+        lower(trim(keyword)) as keyword,
+        trim(category) as category,
+        cast(priority as integer) as priority
+    from read_csv_auto(
+        '{{ var("data_dir") }}/custom_category_rules.csv',
+        header = true,
+        all_varchar = true
+    )
+    where trim(coalesce(keyword, '')) != ''
+),
+{% endif %}
+
 categorised as (
     select
         tx.transaction_id,
@@ -86,9 +117,9 @@ categorised as (
             else 'refund_or_credit'
         end as cashflow_type
     from active_cashflow as tx
-    left join {{ ref('category_rules') }} as rules
-        on lower(tx.merchant_name) like '%' || lower(rules.keyword) || '%'
-        or lower(tx.reference) like '%' || lower(rules.keyword) || '%'
+    left join category_rules_all as rules
+        on lower(tx.merchant_name) like '%' || rules.keyword || '%'
+        or lower(tx.reference) like '%' || rules.keyword || '%'
     qualify row_number() over (
         partition by tx.transaction_id
         order by coalesce(rules.priority, 9999) asc, length(coalesce(rules.keyword, '')) desc

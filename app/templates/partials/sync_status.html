@@ -1,0 +1,8 @@
+{% if status %}
+<div class="rounded-xl px-4 py-3 text-sm border {{ 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200' if status.ok else 'bg-rose-500/10 border-rose-500/30 text-rose-200' }}">
+  <div class="font-semibold">{{ status.title }}</div>
+  {% if status.detail %}
+  <pre class="mt-1 text-xs opacity-90 whitespace-pre-wrap font-mono">{{ status.detail }}</pre>
+  {% endif %}
+</div>
+{% endif %}

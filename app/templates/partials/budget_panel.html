@@ -1,0 +1,145 @@
+<div id="budget-panel" class="space-y-6">
+  {% if budget_notice %}
+  <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-2.5 text-sm text-emerald-200">
+    {{ budget_notice }}
+  </div>
+  {% endif %}
+
+  <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+    <!-- Monthly Category Budgets -->
+    <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-semibold text-white">Monthly Category Budgets</h3>
+          <p class="text-xs text-slate-400">Compare editable monthly limits against your recent 3-month average active spend.</p>
+        </div>
+        <div class="text-right tabular-nums">
+          <div class="text-[11px] uppercase text-slate-500">3m Avg vs Budget</div>
+          <div class="text-sm font-bold {{ 'text-emerald-400' if budget_totals.variance >= 0 else 'text-rose-400' }}">
+            {{ budget_totals.avg_3m | gbp(0) }} / {{ budget_totals.budget | gbp(0) }}
+          </div>
+        </div>
+      </div>
+
+      <form hx-post="/budgets/save" hx-target="#budget-panel" hx-swap="outerHTML" class="mt-4 space-y-3">
+        {% for row in budget_rows %}
+        <div class="rounded-xl bg-slate-950/60 border border-slate-800/80 p-3">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-sm font-medium text-white">{{ row.label }}</div>
+              <div class="text-xs text-slate-400 tabular-nums">
+                3m avg: <strong class="text-slate-200">{{ row.avg_3m_gbp | gbp(0) }}</strong>
+                · Last month: {{ row.latest_month_gbp | gbp(0) }}
+                · YTD: {{ row.ytd_gbp | gbp(0) }}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-xs text-slate-500">£/mo</span>
+              <input
+                type="number"
+                name="budget_{{ row.key }}"
+                value="{{ '%.0f' | format(row.budget_gbp) }}"
+                min="0"
+                step="10"
+                class="w-24 rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-sm text-right text-white tabular-nums focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+          <div class="mt-2 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+            <div
+              class="h-full rounded-full {{ 'bg-rose-500' if row.is_over else 'bg-emerald-500' }}"
+              style="width: {{ [row.pct_used, 100] | min }}%"
+            ></div>
+          </div>
+          <div class="mt-1 flex justify-between text-[11px] tabular-nums">
+            <span class="{{ 'text-rose-400' if row.is_over else 'text-emerald-400' }}">
+              {% if row.variance_gbp >= 0 %}
+                {{ row.variance_gbp | gbp(0) }} under budget
+              {% else %}
+                {{ (row.variance_gbp * -1) | gbp(0) }} over budget
+              {% endif %}
+            </span>
+            <span class="text-slate-500">{{ row.pct_used }}%</span>
+          </div>
+        </div>
+        {% endfor %}
+
+        <div class="pt-2 flex items-center justify-between">
+          <span class="text-xs text-slate-400">
+            {% if budget_totals.variance < 0 %}
+            Trimming over-budget spend frees <strong class="text-emerald-300">{{ (budget_totals.variance * -1) | gbp(0) }}/mo</strong> toward your deposit.
+            {% else %}
+            Tracking <strong class="text-emerald-300">{{ budget_totals.variance | gbp(0) }}/mo</strong> under your total budget.
+            {% endif %}
+          </span>
+          <button
+            type="submit"
+            class="rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm px-4 py-2 transition"
+          >
+            Save Budgets
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Uncategorised Merchant Triage -->
+    <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 shadow-lg">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-semibold text-white">Uncategorised Merchants (Top 20 by Spend)</h3>
+          <p class="text-xs text-slate-400">
+            Map a keyword to a category — in Private Mode, rules save to git-ignored <code>data/private/custom_category_rules.csv</code> and rebuild dbt automatically.
+          </p>
+        </div>
+      </div>
+
+      {% if uncategorised_merchants %}
+      <div class="mt-4 space-y-2.5 max-h-[640px] overflow-y-auto pr-1">
+        {% for m in uncategorised_merchants %}
+        <form
+          hx-post="/rules/add"
+          hx-target="#budget-panel"
+          hx-swap="outerHTML"
+          class="rounded-xl bg-slate-950/60 border border-slate-800/80 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div class="min-w-0">
+            <div class="text-sm font-medium text-white truncate" title="{{ m.merchant_name }}">{{ m.merchant_name }}</div>
+            <div class="text-xs text-slate-400 tabular-nums">
+              <span class="uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{{ m.source_system }}</span>
+              · {{ m.tx_count }} tx · <strong class="text-amber-300">{{ m.total_spend_gbp | gbp(2) }}</strong> · last {{ m.last_seen }}
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <input
+              type="text"
+              name="keyword"
+              value="{{ m.merchant_name[:22] | lower }}"
+              class="w-32 rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-white focus:border-emerald-500 focus:outline-none"
+              title="Keyword to match"
+            />
+            <select
+              name="category"
+              class="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            >
+              {% for cat in valid_categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+            <button
+              type="submit"
+              class="rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-medium px-2.5 py-1 transition"
+            >
+              Map
+            </button>
+          </div>
+        </form>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="mt-6 rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-6 text-center text-sm text-emerald-200">
+        All spending transactions are categorised! Zero uncategorised merchants remaining.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
