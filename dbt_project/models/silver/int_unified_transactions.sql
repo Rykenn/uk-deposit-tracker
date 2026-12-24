@@ -141,7 +141,7 @@ categorised as (
         partition by tx.transaction_id
         order by
             -- Treat a blanket 'paypal' rule as lowest-priority fallback so specific
-            -- underlying PayPal merchants (e.g. ebay, asdatyres, steam) always win.
+            -- underlying PayPal merchants (e.g. ebay, halfords, steam) always win.
             case when rules.keyword = 'paypal' then 9000 else coalesce(rules.priority, 9999) end asc,
             length(coalesce(rules.keyword, '')) desc
     ) = 1
