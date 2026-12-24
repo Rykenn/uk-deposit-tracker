@@ -6,8 +6,8 @@
   {% endif %}
 
   <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
-    <!-- Monthly Category Budgets -->
-    <div class="bg-white border border-neutral-200 rounded-lg p-5">
+    <!-- Monthly Category Budgets + Create Category -->
+    <div class="bg-white border border-neutral-200 rounded-lg p-5 space-y-5">
       <div class="flex items-baseline justify-between gap-4 pb-3 border-b border-neutral-100">
         <div>
           <h3 class="text-sm font-semibold text-ink">Monthly category budgets</h3>
@@ -21,12 +21,17 @@
         </div>
       </div>
 
-      <form hx-post="/budgets/save" hx-target="#budget-panel" hx-swap="outerHTML" class="mt-4 space-y-3.5">
+      <form hx-post="/budgets/save" hx-target="#budget-panel" hx-swap="outerHTML" class="space-y-3.5">
         {% for row in budget_rows %}
         <div>
           <div class="flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <div class="text-sm font-medium text-ink">{{ row.label }}</div>
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-ink">{{ row.label }}</span>
+                {% if not row.builtin %}
+                <span class="text-[10px] text-neutral-400 font-mono">{{ row.key }}</span>
+                {% endif %}
+              </div>
               <div class="text-xs text-neutral-500 tabular-nums">
                 3m avg {{ row.avg_3m_gbp | gbp(0) }} · Last mo {{ row.latest_month_gbp | gbp(0) }} · YTD {{ row.ytd_gbp | gbp(0) }}
               </div>
@@ -78,6 +83,55 @@
           </button>
         </div>
       </form>
+
+      <!-- Create New Custom Category -->
+      <div class="pt-4 border-t border-neutral-200/80 space-y-2.5">
+        <div class="text-xs font-semibold text-ink">Create custom category</div>
+        <form
+          hx-post="/categories/add"
+          hx-target="#budget-panel"
+          hx-swap="outerHTML"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <input
+            type="text"
+            name="name"
+            required
+            placeholder="e.g. Holidays, Tech, Gifts, Health"
+            class="flex-1 min-w-[160px] rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
+          />
+          <div class="flex items-center gap-1">
+            <span class="text-xs text-neutral-400">£/mo</span>
+            <input
+              type="number"
+              name="monthly_budget"
+              min="0"
+              step="10"
+              value="100"
+              class="w-20 rounded-md bg-white border border-neutral-300 px-2 py-1.5 text-xs text-right text-ink tabular-nums focus:border-ink focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink font-medium text-xs px-3 py-1.5 transition"
+          >
+            Add category
+          </button>
+        </form>
+
+        {% set custom_cats = budget_rows | selectattr('builtin', 'equalto', false) | list %}
+        {% if custom_cats %}
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          {% for c in custom_cats %}
+          <form hx-post="/categories/delete" hx-target="#budget-panel" hx-swap="outerHTML" class="inline-flex items-center gap-1 rounded bg-neutral-100 px-2 py-0.5 text-[11px]">
+            <input type="hidden" name="key" value="{{ c.key }}" />
+            <span class="font-medium text-ink">{{ c.label }}</span>
+            <button type="submit" class="text-neutral-400 hover:text-red-600 ml-0.5" title="Remove category">×</button>
+          </form>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
     </div>
 
     <!-- Category Rules & Uncategorised Merchant Triage -->
@@ -85,8 +139,8 @@
       <div class="pb-3 border-b border-neutral-100">
         <h3 class="text-sm font-semibold text-ink">Category rules &amp; uncategorised merchants</h3>
         <p class="text-xs text-neutral-500 mt-0.5">
-          Add any keyword rule (e.g. <code>petrol</code>, <code>admiral</code>, <code>mot</code> → <code>transport</code>). Custom rules use priority 5 so they override default supermarket rules (priority 10). Saved to
-          <code>{{ 'data/private/custom_category_rules.csv' if mode == 'private' else 'seeds/category_rules.csv' }}</code>.
+          Amex <code>Fuel</code> &amp; <code>Parking</code> categories automatically route to <code>transport</code> (even at supermarkets like Sainsbury's). Custom rules save to
+          <code>data/{{ mode }}/custom_category_rules.csv</code> and rebuild dbt.
         </p>
       </div>
 
@@ -101,15 +155,15 @@
           type="text"
           name="keyword"
           required
-          placeholder="Keyword (e.g. petrol, admiral, mot)"
+          placeholder="Keyword (e.g. admiral, garage, boots)"
           class="flex-1 min-w-[160px] rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
         />
         <select
           name="category"
           class="rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
         >
-          {% for cat in valid_categories %}
-          <option value="{{ cat }}">{{ cat }}</option>
+          {% for cat in rule_categories %}
+          <option value="{{ cat.key }}">{{ cat.label }}</option>
           {% endfor %}
         </select>
         <input type="hidden" name="priority" value="5" />
@@ -124,7 +178,7 @@
       {% if custom_rules %}
       <details class="rounded-md border border-neutral-200/80 px-3 py-2 text-xs">
         <summary class="cursor-pointer font-medium text-neutral-600 select-none">
-          Saved {{ 'private' if mode == 'private' else 'seed' }} rules ({{ custom_rules | length }})
+          Saved custom rules ({{ custom_rules | length }})
         </summary>
         <div class="mt-2 pt-2 border-t border-neutral-100 flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
           {% for r in custom_rules %}
@@ -141,52 +195,52 @@
 
       <div>
         <div class="text-xs font-medium text-neutral-500 mb-1">Top 20 uncategorised merchants by spend</div>
-      {% if uncategorised_merchants %}
-      <div class="divide-y divide-neutral-100 max-h-[500px] overflow-y-auto pr-1">
-        {% for m in uncategorised_merchants %}
-        <form
-          hx-post="/rules/add"
-          hx-target="#budget-panel"
-          hx-swap="outerHTML"
-          class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-        >
-          <div class="min-w-0">
-            <div class="text-sm font-medium text-ink truncate" title="{{ m.merchant_name }}">{{ m.merchant_name }}</div>
-            <div class="text-xs text-neutral-500 tabular-nums">
-              {{ m.source_system }} · {{ m.tx_count }} tx · <strong class="font-medium text-ink">{{ m.total_spend_gbp | gbp(2) }}</strong> · {{ m.last_seen }}
+        {% if uncategorised_merchants %}
+        <div class="divide-y divide-neutral-100 max-h-[500px] overflow-y-auto pr-1">
+          {% for m in uncategorised_merchants %}
+          <form
+            hx-post="/rules/add"
+            hx-target="#budget-panel"
+            hx-swap="outerHTML"
+            class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+          >
+            <div class="min-w-0">
+              <div class="text-sm font-medium text-ink truncate" title="{{ m.merchant_name }}">{{ m.merchant_name }}</div>
+              <div class="text-xs text-neutral-500 tabular-nums">
+                {{ m.source_system }} · {{ m.tx_count }} tx · <strong class="font-medium text-ink">{{ m.total_spend_gbp | gbp(2) }}</strong> · {{ m.last_seen }}
+              </div>
             </div>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <input
-              type="text"
-              name="keyword"
-              value="{{ m.merchant_name[:22] | lower }}"
-              class="w-32 rounded-md bg-white border border-neutral-300 px-2 py-1 text-xs text-ink focus:border-ink focus:outline-none"
-              title="Keyword to match"
-            />
-            <select
-              name="category"
-              class="rounded-md bg-white border border-neutral-300 px-2 py-1 text-xs text-ink focus:border-ink focus:outline-none"
-            >
-              {% for cat in valid_categories %}
-              <option value="{{ cat }}">{{ cat }}</option>
-              {% endfor %}
-            </select>
-            <button
-              type="submit"
-              class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink text-xs font-medium px-2.5 py-1 transition"
-            >
-              Map
-            </button>
-          </div>
-        </form>
-        {% endfor %}
-      </div>
-      {% else %}
-      <div class="mt-5 rounded-md bg-forest-50 border border-forest-100 p-5 text-center text-sm text-forest-800">
-        All active spending transactions are categorised.
-      </div>
-      {% endif %}
+            <div class="flex items-center gap-1.5 shrink-0">
+              <input
+                type="text"
+                name="keyword"
+                value="{{ m.merchant_name[:22] | lower }}"
+                class="w-32 rounded-md bg-white border border-neutral-300 px-2 py-1 text-xs text-ink focus:border-ink focus:outline-none"
+                title="Keyword to match"
+              />
+              <select
+                name="category"
+                class="rounded-md bg-white border border-neutral-300 px-2 py-1 text-xs text-ink focus:border-ink focus:outline-none"
+              >
+                {% for cat in rule_categories %}
+                <option value="{{ cat.key }}">{{ cat.label }}</option>
+                {% endfor %}
+              </select>
+              <button
+                type="submit"
+                class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink text-xs font-medium px-2.5 py-1 transition"
+              >
+                Map
+              </button>
+            </div>
+          </form>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="mt-5 rounded-md bg-forest-50 border border-forest-100 p-5 text-center text-sm text-forest-800">
+          All active spending transactions are categorised.
+        </div>
+        {% endif %}
       </div>
     </div>
   </div>

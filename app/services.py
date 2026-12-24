@@ -27,27 +27,18 @@ DBT_PROJECT_DIR = PROJECT_ROOT / "dbt_project"
 DUCKDB_PATH = DATA_DIR / "uk_deposit_tracker.duckdb"
 SEEDS_DIR = DBT_PROJECT_DIR / "seeds"
 
-VALID_CATEGORIES = [
-    "groceries",
-    "transport",
-    "dining",
-    "track/gym",
-    "subscriptions",
-    "housing_bills",
-    "shopping",
-    "income",
+BUILTIN_SPENDING_CATEGORIES = [
+    {"key": "groceries", "label": "Groceries", "builtin": True},
+    {"key": "housing_bills", "label": "Housing & Bills", "builtin": True},
+    {"key": "dining", "label": "Dining & Coffee", "builtin": True},
+    {"key": "transport", "label": "Transport", "builtin": True},
+    {"key": "track/gym", "label": "Track & Gym", "builtin": True},
+    {"key": "subscriptions", "label": "Subscriptions", "builtin": True},
+    {"key": "shopping", "label": "Shopping", "builtin": True},
+    {"key": "uncategorised", "label": "Uncategorised", "builtin": True},
 ]
 
-SPENDING_CATEGORIES = [
-    ("groceries", "Groceries", "groceries_gbp"),
-    ("housing_bills", "Housing & Bills", "housing_bills_gbp"),
-    ("dining", "Dining & Coffee", "dining_gbp"),
-    ("transport", "Transport", "transport_gbp"),
-    ("track/gym", "Track & Gym", "track_gym_gbp"),
-    ("subscriptions", "Subscriptions", "subscriptions_gbp"),
-    ("shopping", "Shopping", "shopping_gbp"),
-    ("uncategorised", "Uncategorised", "uncategorised_gbp"),
-]
+BUILTIN_CATEGORY_KEYS = {c["key"] for c in BUILTIN_SPENDING_CATEGORIES} | {"income"}
 
 DEFAULT_GOALS = [
     {
@@ -121,17 +112,101 @@ def _dbt_executable() -> str:
     return "dbt"
 
 
-def _ensure_private_scaffolding() -> None:
-    PRIVATE_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    custom_rules = PRIVATE_DATA_DIR / "custom_category_rules.csv"
+def _ensure_mode_scaffolding(mode: str) -> None:
+    target_dir = mode_data_dir(mode)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    custom_rules = target_dir / "custom_category_rules.csv"
     if not custom_rules.exists():
         custom_rules.write_text("keyword,category,priority\n", encoding="utf-8")
-    snapshots = PRIVATE_DATA_DIR / "account_snapshots.csv"
-    if not snapshots.exists():
-        snapshots.write_text(
-            "snapshot_date,account_name,account_type,is_house_deposit_eligible,balance_gbp\n",
-            encoding="utf-8",
-        )
+    if mode == "private":
+        snapshots = PRIVATE_DATA_DIR / "account_snapshots.csv"
+        if not snapshots.exists():
+            snapshots.write_text(
+                "snapshot_date,account_name,account_type,is_house_deposit_eligible,balance_gbp\n",
+                encoding="utf-8",
+            )
+
+
+def _ensure_private_scaffolding() -> None:
+    _ensure_mode_scaffolding("private")
+
+
+def slugify_category(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9/]+", "_", name.strip().lower()).strip("_/")
+    return slug[:40]
+
+
+def load_categories(mode: str) -> list[dict[str, Any]]:
+    """Return built-in spending categories plus any user-created custom categories."""
+    categories = [dict(c) for c in BUILTIN_SPENDING_CATEGORIES]
+    seen = {c["key"] for c in categories}
+    path = mode_data_dir(mode) / "categories_config.json"
+    if path.exists():
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(saved, list):
+                for item in saved:
+                    key = str(item.get("key", "")).strip().lower()
+                    label = str(item.get("label", key)).strip()
+                    if key and key not in seen and key != "income":
+                        # Insert custom categories before 'uncategorised'
+                        categories.insert(-1, {"key": key, "label": label or key.title(), "builtin": False})
+                        seen.add(key)
+        except (json.JSONDecodeError, OSError):
+            pass
+    return categories
+
+
+def save_custom_categories(mode: str, categories: list[dict[str, Any]]) -> None:
+    custom_only = [
+        {"key": c["key"], "label": c["label"]}
+        for c in categories
+        if not c.get("builtin", False) and c["key"] not in BUILTIN_CATEGORY_KEYS
+    ]
+    path = mode_data_dir(mode) / "categories_config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(custom_only, indent=2), encoding="utf-8")
+
+
+def create_category(mode: str, name: str, monthly_budget: float = 0.0) -> ActionResult:
+    label = name.strip()
+    key = slugify_category(label)
+    if not label or not key or key == "income":
+        return ActionResult(ok=False, title="Invalid category name", detail="Provide a valid spending category name.")
+
+    categories = load_categories(mode)
+    if any(c["key"] == key for c in categories):
+        return ActionResult(ok=False, title=f"Category '{label}' already exists", detail=f"Key '{key}' is already defined.")
+
+    categories.insert(-1, {"key": key, "label": label, "builtin": False})
+    save_custom_categories(mode, categories)
+
+    budgets = load_budgets(mode)
+    budgets[key] = max(0.0, float(monthly_budget))
+    save_budgets(mode, budgets)
+
+    return ActionResult(ok=True, title=f"Created category '{label}' (key: {key})", detail="")
+
+
+def delete_category(mode: str, key: str) -> ActionResult:
+    clean_key = key.strip().lower()
+    if clean_key in BUILTIN_CATEGORY_KEYS:
+        return ActionResult(ok=False, title="Cannot delete built-in category", detail=clean_key)
+
+    categories = [c for c in load_categories(mode) if c["key"] != clean_key]
+    save_custom_categories(mode, categories)
+
+    budgets = load_budgets(mode)
+    budgets.pop(clean_key, None)
+    save_budgets(mode, budgets)
+    return ActionResult(ok=True, title=f"Removed custom category '{clean_key}'", detail="")
+
+
+def get_rule_categories(mode: str) -> list[dict[str, str]]:
+    """Categories available in merchant-rule dropdowns (all spending categories except uncategorised, plus income)."""
+    opts = [{"key": c["key"], "label": c["label"]} for c in load_categories(mode) if c["key"] != "uncategorised"]
+    opts.append({"key": "income", "label": "Income"})
+    return opts
 
 
 def calculate_uk_ftb_sdlt(property_price_gbp: float) -> float:
@@ -459,6 +534,19 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
                 """
             )
         )
+        monthly_category_spend = _rows_as_dicts(
+            con.sql(
+                """
+                select
+                    month_start,
+                    category,
+                    round(-1.0 * sum(amount_gbp), 2) as net_spend_gbp
+                from silver.int_unified_transactions
+                where cashflow_type != 'income'
+                group by month_start, category
+                """
+            )
+        )
     finally:
         con.close()
 
@@ -481,22 +569,44 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
     ytd_net = round(sum(float(r.get("net_cashflow_gbp") or 0) for r in cashflow_rows), 2)
     ytd_savings_rate = round((ytd_net / ytd_income) * 100.0, 1) if ytd_income > 0 else 0.0
 
-    # Category totals across all loaded months + latest 3m monthly average for budgeting
-    recent_3m = cashflow_rows[-3:] if cashflow_rows else []
-    latest_month = cashflow_rows[-1] if cashflow_rows else {}
+    # Category totals dynamically computed from silver.int_unified_transactions (supports custom categories!)
+    all_months = [r["month_start"] for r in cashflow_rows]
+    recent_3m_months = set(all_months[-3:]) if all_months else set()
+    latest_month_key = all_months[-1] if all_months else None
+    num_recent_months = max(1, len(recent_3m_months))
+
+    cat_latest: dict[str, float] = {}
+    cat_3m: dict[str, float] = {}
+    cat_ytd: dict[str, float] = {}
+    for row in monthly_category_spend:
+        cat_k = row["category"]
+        amt = float(row["net_spend_gbp"] or 0.0)
+        cat_ytd[cat_k] = round(cat_ytd.get(cat_k, 0.0) + amt, 2)
+        if row["month_start"] in recent_3m_months:
+            cat_3m[cat_k] = round(cat_3m.get(cat_k, 0.0) + amt, 2)
+        if row["month_start"] == latest_month_key:
+            cat_latest[cat_k] = round(cat_latest.get(cat_k, 0.0) + amt, 2)
+
+    categories = load_categories(mode)
+    known_keys = {c["key"] for c in categories}
+    for discovered in sorted(cat_ytd.keys()):
+        if discovered not in known_keys and discovered != "income":
+            categories.insert(-1, {"key": discovered, "label": discovered.replace("_", " ").title(), "builtin": False})
+            known_keys.add(discovered)
+
     budgets = load_budgets(mode)
     budget_rows: list[dict[str, Any]] = []
     total_budget = 0.0
     total_avg_3m = 0.0
     total_latest_month = 0.0
 
-    for cat_key, cat_label, col_name in SPENDING_CATEGORIES:
+    for cat in categories:
+        cat_key = cat["key"]
+        cat_label = cat["label"]
         budget_amt = float(budgets.get(cat_key, 0.0))
-        latest_amt = round(float(latest_month.get(col_name) or 0.0), 2)
-        avg_3m_amt = round(
-            sum(float(r.get(col_name) or 0.0) for r in recent_3m) / max(1, len(recent_3m)), 2
-        )
-        ytd_amt = round(sum(float(r.get(col_name) or 0.0) for r in cashflow_rows), 2)
+        latest_amt = round(cat_latest.get(cat_key, 0.0), 2)
+        avg_3m_amt = round(cat_3m.get(cat_key, 0.0) / num_recent_months, 2)
+        ytd_amt = round(cat_ytd.get(cat_key, 0.0), 2)
         pct_used = round((avg_3m_amt / budget_amt) * 100.0, 1) if budget_amt > 0 else (100.0 if avg_3m_amt > 0 else 0.0)
         variance = round(budget_amt - avg_3m_amt, 2)
         total_budget += budget_amt
@@ -506,6 +616,7 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
             {
                 "key": cat_key,
                 "label": cat_label,
+                "builtin": bool(cat.get("builtin", False)),
                 "budget_gbp": budget_amt,
                 "latest_month_gbp": latest_amt,
                 "avg_3m_gbp": avg_3m_amt,
@@ -596,7 +707,7 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
         "snapshots": snapshots_raw[:30],
         "transfer_summary": transfer_summary,
         "source_counts": source_counts,
-        "valid_categories": VALID_CATEGORIES,
+        "rule_categories": get_rule_categories(mode),
         "custom_rules": load_custom_rules(mode),
         "charts": {
             "cashflow": cashflow_chart,
@@ -622,8 +733,7 @@ class ActionResult:
 def run_dbt_pipeline(mode: str, run_tests: bool = True) -> ActionResult:
     """Execute dbt seed + dbt run (+ optional dbt test) for the chosen data mode."""
     t0 = time.perf_counter()
-    if mode == "private":
-        _ensure_private_scaffolding()
+    _ensure_mode_scaffolding(mode)
 
     env = os.environ.copy()
     env["DBT_DATA_DIR"] = dbt_data_dir_var(mode)
@@ -835,7 +945,7 @@ def save_uploaded_amex_csv(filename: str, content: bytes) -> ActionResult:
 
 def load_custom_rules(mode: str) -> list[dict[str, str]]:
     """Return user-managed category rules for the active mode."""
-    rules_path = (PRIVATE_DATA_DIR / "custom_category_rules.csv") if mode == "private" else (SEEDS_DIR / "category_rules.csv")
+    rules_path = mode_data_dir(mode) / "custom_category_rules.csv"
     if not rules_path.exists():
         return []
     with rules_path.open("r", encoding="utf-8", newline="") as fh:
@@ -854,7 +964,7 @@ def load_custom_rules(mode: str) -> list[dict[str, str]]:
 def delete_category_rule(mode: str, keyword: str) -> ActionResult:
     """Remove a keyword rule for the active mode and rebuild dbt."""
     clean_kw = keyword.strip().lower()
-    rules_path = (PRIVATE_DATA_DIR / "custom_category_rules.csv") if mode == "private" else (SEEDS_DIR / "category_rules.csv")
+    rules_path = mode_data_dir(mode) / "custom_category_rules.csv"
     if not rules_path.exists():
         return ActionResult(ok=False, title="Rule file not found", detail=str(rules_path))
 
@@ -887,17 +997,15 @@ def delete_category_rule(mode: str, keyword: str) -> ActionResult:
 
 
 def add_category_rule(mode: str, keyword: str, category: str, priority: int = 5) -> ActionResult:
-    """Add a merchant keyword rule (private rules in private mode, seeds in demo mode) and rebuild dbt."""
+    """Add a merchant keyword rule to custom_category_rules.csv and rebuild dbt."""
     clean_kw = keyword.strip().lower()
-    clean_cat = category.strip()
-    if not clean_kw or clean_cat not in VALID_CATEGORIES:
+    clean_cat = category.strip().lower()
+    allowed_keys = {c["key"] for c in get_rule_categories(mode)}
+    if not clean_kw or clean_cat not in allowed_keys:
         return ActionResult(ok=False, title="Invalid rule", detail="Provide a keyword and a valid category.")
 
-    if mode == "private":
-        _ensure_private_scaffolding()
-        rules_path = PRIVATE_DATA_DIR / "custom_category_rules.csv"
-    else:
-        rules_path = SEEDS_DIR / "category_rules.csv"
+    _ensure_mode_scaffolding(mode)
+    rules_path = mode_data_dir(mode) / "custom_category_rules.csv"
 
     rows: list[dict[str, str]] = []
     if rules_path.exists():
@@ -915,7 +1023,7 @@ def add_category_rule(mode: str, keyword: str, category: str, priority: int = 5)
     dbt_res = run_dbt_pipeline(mode=mode, run_tests=True)
     if not dbt_res.ok:
         return dbt_res
-    target_label = "data/private/custom_category_rules.csv" if mode == "private" else "seeds/category_rules.csv"
+    target_label = f"data/{mode}/custom_category_rules.csv"
     return ActionResult(
         ok=True,
         title=f"Mapped '{clean_kw}' → {clean_cat} ({target_label})",

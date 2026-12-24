@@ -138,12 +138,13 @@ def _starling_item(
     }
 
 
-def _amex_row(tx_date: date, description: str, amount_gbp: float) -> dict[str, str]:
-    """UK Amex CSV exports use DD/MM/YYYY and positive amounts for expenses."""
+def _amex_row(tx_date: date, description: str, amount_gbp: float, category: str = "") -> dict[str, str]:
+    """UK Amex CSV exports use DD/MM/YYYY, positive amounts for expenses, and an Amex Category column."""
     return {
         "Date": tx_date.strftime("%d/%m/%Y"),
         "Description": description,
         "Amount": f"{amount_gbp:.2f}",
+        "Category": category,
     }
 
 
@@ -379,7 +380,7 @@ def generate_transactions(year: int = 2026, seed: int = 42) -> tuple[list[dict[s
         # ------------------------------------------------------------------
         for spec in AMEX_SUBSCRIPTIONS:
             day = rng.randint(3, 15)
-            amex_rows.append(_amex_row(date(year, month, day), spec.name, spec.min_gbp))
+            amex_rows.append(_amex_row(date(year, month, day), spec.name, spec.min_gbp, "Communications-Internet Communication"))
             month_amex_charges += spec.min_gbp
 
         # Weekly supermarket runs on Amex (4 per month)
@@ -387,15 +388,20 @@ def generate_transactions(year: int = 2026, seed: int = 42) -> tuple[list[dict[s
             spec = rng.choice(AMEX_GROCERIES)
             day = rng.randint(1, days_in_month)
             amt = round(rng.uniform(spec.min_gbp, spec.max_gbp), 2)
-            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt))
+            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt, "General Purchases-Groceries"))
             month_amex_charges += amt
+
+        # Supermarket petrol station using same merchant name as supermarket (disambiguated via Amex Category)
+        fuel_amt = round(rng.uniform(48.0, 68.0), 2)
+        amex_rows.append(_amex_row(date(year, month, rng.randint(10, 22)), "SAINSBURYS SUPERMARKET", fuel_amt, "General Purchases-Fuel"))
+        month_amex_charges += fuel_amt
 
         # Dining out on Amex (4 per month)
         for _ in range(4):
             spec = rng.choice(AMEX_DINING)
             day = rng.randint(1, days_in_month)
             amt = round(rng.uniform(spec.min_gbp, spec.max_gbp), 2)
-            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt))
+            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt, "Entertainment-Restaurants"))
             month_amex_charges += amt
 
         # Transport on Amex (2 intercity / Uber trips per month)
@@ -403,7 +409,7 @@ def generate_transactions(year: int = 2026, seed: int = 42) -> tuple[list[dict[s
             spec = rng.choice(AMEX_TRANSPORT)
             day = rng.randint(1, days_in_month)
             amt = round(rng.uniform(spec.min_gbp, spec.max_gbp), 2)
-            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt))
+            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt, "Travel-Other Travel"))
             month_amex_charges += amt
 
         # Track / athletics sessions on Amex (1-2 per month)
@@ -411,7 +417,7 @@ def generate_transactions(year: int = 2026, seed: int = 42) -> tuple[list[dict[s
             spec = rng.choice(AMEX_TRACK_GYM)
             day = rng.randint(1, days_in_month)
             amt = round(rng.uniform(spec.min_gbp, spec.max_gbp), 2)
-            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt))
+            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt, "Entertainment-Other Entertainment"))
             month_amex_charges += amt
 
         # Shopping on Amex (2 per month)
@@ -419,13 +425,13 @@ def generate_transactions(year: int = 2026, seed: int = 42) -> tuple[list[dict[s
             spec = rng.choice(AMEX_SHOPPING)
             day = rng.randint(1, days_in_month)
             amt = round(rng.uniform(spec.min_gbp, spec.max_gbp), 2)
-            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt))
+            amex_rows.append(_amex_row(date(year, month, day), spec.name, amt, "General Purchases-Online Purchases"))
             month_amex_charges += amt
 
         # Occasional merchant refund on Amex (NEGATIVE in raw CSV -> POSITIVE after sign flip)
         if month in (2, 6, 10):
             refund_amt = round(rng.uniform(18.0, 42.0), 2)
-            amex_rows.append(_amex_row(date(year, month, 21), "UNIQLO UK LONDON REFUND", -refund_amt))
+            amex_rows.append(_amex_row(date(year, month, 21), "UNIQLO UK LONDON REFUND", -refund_amt, "General Purchases-Department Stores"))
             month_amex_charges -= refund_amt
 
         # ------------------------------------------------------------------
@@ -468,7 +474,7 @@ def write_outputs(output_dir: Path, year: int = 2026, seed: int = 42) -> None:
 
     amex_path = output_dir / "amex_transactions.csv"
     with amex_path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=["Date", "Description", "Amount"])
+        writer = csv.DictWriter(fh, fieldnames=["Date", "Description", "Amount", "Category"])
         writer.writeheader()
         writer.writerows(amex_rows)
 

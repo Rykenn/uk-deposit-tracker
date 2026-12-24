@@ -52,15 +52,6 @@ active_cashflow as (
     )
 ),
 
-{% if var('data_dir') == '../data/demo' %}
-category_rules_all as (
-    select
-        lower(trim(keyword)) as keyword,
-        trim(category) as category,
-        cast(priority as integer) as priority
-    from {{ ref('category_rules') }}
-),
-{% else %}
 category_rules_all as (
     select
         lower(trim(keyword)) as keyword,
@@ -81,7 +72,6 @@ category_rules_all as (
     )
     where trim(coalesce(keyword, '')) != ''
 ),
-{% endif %}
 
 categorised as (
     select
@@ -97,8 +87,10 @@ categorised as (
         tx.direction,
         tx.amount_gbp,
         tx.currency,
+        tx.source_category,
         tx.transfer_tag,
         case
+            -- 1. Income detection (BACS / interest / Starling INCOME / income rule)
             when tx.amount_gbp > 0
                  and (
                      coalesce(rules.category, 'uncategorised') = 'income'
@@ -106,7 +98,29 @@ categorised as (
                      or (tx.source_system = 'starling' and tx.source_category = 'INCOME')
                  )
                 then 'income'
-            else coalesce(rules.category, 'uncategorised')
+            -- 2. Disambiguate supermarket petrol stations via Amex's Category column
+            --    (e.g. "Sainsbury's" tagged "General Purchases-Fuel" -> transport, not groceries)
+            when tx.source_system = 'amex'
+                 and (
+                     lower(tx.source_category) like '%fuel%'
+                     or lower(tx.source_category) like '%parking%'
+                 )
+                then 'transport'
+            -- 3. Explicit custom & seed merchant keyword rules
+            when rules.category is not null
+                then rules.category
+            -- 4. Fallback to high-confidence Amex source categories when no keyword rule matched
+            when tx.source_system = 'amex' and lower(tx.source_category) like '%grocer%'
+                then 'groceries'
+            when tx.source_system = 'amex'
+                 and (
+                     lower(tx.source_category) like '%restaurant%'
+                     or lower(tx.source_category) like '%bars & caf%'
+                 )
+                then 'dining'
+            when tx.source_system = 'amex' and lower(tx.source_category) like 'travel-%'
+                then 'transport'
+            else 'uncategorised'
         end as category,
         case
             when tx.amount_gbp < 0 then 'expense'

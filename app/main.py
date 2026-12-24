@@ -273,7 +273,8 @@ async def save_budgets_route(request: Request, data_mode: str | None = Cookie(de
     mode = _resolve_mode(data_mode)
     form = await request.form()
     budgets = services.load_budgets(mode)
-    for cat_key, _, _ in services.SPENDING_CATEGORIES:
+    for cat in services.load_categories(mode):
+        cat_key = cat["key"]
         raw_val = form.get(f"budget_{cat_key}")
         if raw_val is not None:
             try:
@@ -285,6 +286,35 @@ async def save_budgets_route(request: Request, data_mode: str | None = Cookie(de
     ctx = services.get_dashboard_data(mode)
     ctx["request"] = request
     ctx["budget_notice"] = "Monthly budgets saved."
+    return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
+
+
+@app.post("/categories/add", response_class=HTMLResponse)
+def add_category_route(
+    request: Request,
+    name: str = Form(...),
+    monthly_budget: float = Form(0.0),
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.create_category(mode=mode, name=name, monthly_budget=monthly_budget)
+    ctx = services.get_dashboard_data(mode)
+    ctx["request"] = request
+    ctx["budget_notice"] = res.title if res.ok else f"{res.title}: {res.detail}"
+    return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
+
+
+@app.post("/categories/delete", response_class=HTMLResponse)
+def delete_category_route(
+    request: Request,
+    key: str = Form(...),
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.delete_category(mode=mode, key=key)
+    ctx = services.get_dashboard_data(mode)
+    ctx["request"] = request
+    ctx["budget_notice"] = res.title if res.ok else f"{res.title}: {res.detail}"
     return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
 
 

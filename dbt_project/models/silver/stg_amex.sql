@@ -2,7 +2,8 @@ with source_data as (
     select
         cast(strptime(trim(raw_date), '%d/%m/%Y') as date) as transaction_date,
         trim(raw_description) as merchant_name,
-        cast(replace(trim(raw_amount), ',', '') as decimal(12, 2)) as raw_amount_gbp
+        cast(replace(trim(raw_amount), ',', '') as decimal(12, 2)) as raw_amount_gbp,
+        trim(coalesce(raw_category, '')) as raw_category
     from {{ ref('raw_amex_transactions') }}
 ),
 
@@ -11,6 +12,7 @@ numbered as (
         transaction_date,
         merchant_name,
         raw_amount_gbp,
+        raw_category,
         row_number() over (
             partition by transaction_date, merchant_name, raw_amount_gbp
             order by merchant_name
@@ -48,7 +50,7 @@ normalized as (
             else 'invalid'
         end as amex_sign_check,
         'GBP' as currency,
-        'AMEX' as source_category,
+        coalesce(nullif(raw_category, ''), 'AMEX') as source_category,
         'SETTLED' as status
     from numbered
 )
