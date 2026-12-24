@@ -597,6 +597,7 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
         "transfer_summary": transfer_summary,
         "source_counts": source_counts,
         "valid_categories": VALID_CATEGORIES,
+        "custom_rules": load_custom_rules(mode),
         "charts": {
             "cashflow": cashflow_chart,
             "net_worth": net_worth_chart,
@@ -832,7 +833,60 @@ def save_uploaded_amex_csv(filename: str, content: bytes) -> ActionResult:
     )
 
 
-def add_category_rule(mode: str, keyword: str, category: str) -> ActionResult:
+def load_custom_rules(mode: str) -> list[dict[str, str]]:
+    """Return user-managed category rules for the active mode."""
+    rules_path = (PRIVATE_DATA_DIR / "custom_category_rules.csv") if mode == "private" else (SEEDS_DIR / "category_rules.csv")
+    if not rules_path.exists():
+        return []
+    with rules_path.open("r", encoding="utf-8", newline="") as fh:
+        rows = [
+            {
+                "keyword": r.get("keyword", "").strip(),
+                "category": r.get("category", "").strip(),
+                "priority": r.get("priority", "5").strip(),
+            }
+            for r in csv.DictReader(fh)
+            if r.get("keyword", "").strip()
+        ]
+    return rows
+
+
+def delete_category_rule(mode: str, keyword: str) -> ActionResult:
+    """Remove a keyword rule for the active mode and rebuild dbt."""
+    clean_kw = keyword.strip().lower()
+    rules_path = (PRIVATE_DATA_DIR / "custom_category_rules.csv") if mode == "private" else (SEEDS_DIR / "category_rules.csv")
+    if not rules_path.exists():
+        return ActionResult(ok=False, title="Rule file not found", detail=str(rules_path))
+
+    rows: list[dict[str, str]] = []
+    removed = False
+    with rules_path.open("r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            if row.get("keyword", "").strip().lower() == clean_kw:
+                removed = True
+            else:
+                rows.append(row)
+
+    if not removed:
+        return ActionResult(ok=False, title="Rule not found", detail=f"No rule matched '{clean_kw}'.")
+
+    with rules_path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=["keyword", "category", "priority"])
+        writer.writeheader()
+        writer.writerows(rows)
+
+    dbt_res = run_dbt_pipeline(mode=mode, run_tests=True)
+    if not dbt_res.ok:
+        return dbt_res
+    return ActionResult(
+        ok=True,
+        title=f"Removed rule '{clean_kw}' & rebuilt lakehouse",
+        detail=dbt_res.detail,
+        duration_s=dbt_res.duration_s,
+    )
+
+
+def add_category_rule(mode: str, keyword: str, category: str, priority: int = 5) -> ActionResult:
     """Add a merchant keyword rule (private rules in private mode, seeds in demo mode) and rebuild dbt."""
     clean_kw = keyword.strip().lower()
     clean_cat = category.strip()
@@ -852,7 +906,7 @@ def add_category_rule(mode: str, keyword: str, category: str) -> ActionResult:
                 if row.get("keyword", "").strip().lower() != clean_kw:
                     rows.append(row)
 
-    rows.append({"keyword": clean_kw, "category": clean_cat, "priority": "5"})
+    rows.append({"keyword": clean_kw, "category": clean_cat, "priority": str(max(1, min(999, int(priority))))})
     with rules_path.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=["keyword", "category", "priority"])
         writer.writeheader()

@@ -1,4 +1,21 @@
 keyword,category,priority
+petrol,transport,5
+fuel,transport,5
+pay at pump,transport,5
+pfs,transport,5
+filling station,transport,5
+service station,transport,5
+shell,transport,5
+esso,transport,5
+texaco,transport,5
+bp connect,transport,5
+halfords,transport,5
+kwik fit,transport,5
+dvla,transport,5
+dart charge,transport,5
+ringgo,transport,5
+paybyphone,transport,5
+justpark,transport,5
 tesco,groceries,10
 sainsbury,groceries,10
 waitrose,groceries,10

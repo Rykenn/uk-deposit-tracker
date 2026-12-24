@@ -293,10 +293,28 @@ def add_rule_route(
     request: Request,
     keyword: str = Form(...),
     category: str = Form(...),
+    priority: int = Form(5),
     data_mode: str | None = Cookie(default=None),
 ):
     mode = _resolve_mode(data_mode)
-    res = services.add_category_rule(mode=mode, keyword=keyword, category=category)
+    res = services.add_category_rule(mode=mode, keyword=keyword, category=category, priority=priority)
+    ctx = services.get_dashboard_data(mode)
+    ctx["request"] = request
+    ctx["budget_notice"] = res.title if res.ok else f"Error: {res.detail}"
+    resp = templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
+    if res.ok:
+        resp.headers["HX-Trigger"] = "refreshKpis"
+    return resp
+
+
+@app.post("/rules/delete", response_class=HTMLResponse)
+def delete_rule_route(
+    request: Request,
+    keyword: str = Form(...),
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.delete_category_rule(mode=mode, keyword=keyword)
     ctx = services.get_dashboard_data(mode)
     ctx["request"] = request
     ctx["budget_notice"] = res.title if res.ok else f"Error: {res.detail}"
