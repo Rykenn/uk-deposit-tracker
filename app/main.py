@@ -116,6 +116,16 @@ def partial_kpis(request: Request, data_mode: str | None = Cookie(default=None))
     return templates.TemplateResponse(request=request, name="partials/kpi_cards.html", context=ctx)
 
 
+@app.get("/partials/sync-badge", response_class=HTMLResponse)
+def partial_sync_badge(request: Request, data_mode: str | None = Cookie(default=None)):
+    mode = _resolve_mode(data_mode)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/sync_badge.html",
+        context={"request": request, "unsynced_changes": services.oltp.get_unsynced_change_count(mode)},
+    )
+
+
 @app.get("/partials/goals", response_class=HTMLResponse)
 def partial_goals(
     request: Request,

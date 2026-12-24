@@ -1,0 +1,12 @@
+<span
+  id="oltp-sync-badge"
+  hx-get="/partials/sync-badge"
+  hx-trigger="refreshKpis from:body"
+  hx-swap="outerHTML"
+>
+  {% if unsynced_changes > 0 %}
+  <span class="shrink-0 inline-block text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+    {{ unsynced_changes }} OLTP edit{{ 's' if unsynced_changes != 1 else '' }} pending batch sync
+  </span>
+  {% endif %}
+</span>

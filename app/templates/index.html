@@ -350,11 +350,7 @@
                 Pulls settled transactions from Starling API v2 into git-ignored <code>data/private/</code>, flushes SQLite OLTP rules &amp; snapshots to dbt inputs, and materializes Bronze → Silver → Gold with 83 tests.
               </p>
             </div>
-            {% if unsynced_changes > 0 %}
-            <span class="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
-              {{ unsynced_changes }} OLTP edit{{ 's' if unsynced_changes != 1 else '' }} pending batch sync
-            </span>
-            {% endif %}
+            {% include "partials/sync_badge.html" %}
           </div>
 
           <form
