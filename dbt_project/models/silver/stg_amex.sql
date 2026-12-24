@@ -31,7 +31,17 @@ normalized as (
         'amex' as source_system,
         transaction_date,
         cast(transaction_date as timestamp) as transaction_timestamp,
-        merchant_name,
+        case
+            when lower(merchant_name) like 'paypal *%'
+                then 'PayPal · ' || trim(
+                    regexp_replace(
+                        regexp_replace(merchant_name, '(?i)^paypal\s*\*\s*', ''),
+                        '\s+\d{8,}$',
+                        ''
+                    )
+                )
+            else merchant_name
+        end as merchant_name,
         '' as reference,
         'AMEX_CARD' as payment_type,
         case

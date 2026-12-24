@@ -9,7 +9,18 @@ cleaned as (
         'starling' as source_system,
         cast(cast(transaction_time as timestamp) as date) as transaction_date,
         cast(transaction_time as timestamp) as transaction_timestamp,
-        trim(coalesce(counter_party_name, 'UNKNOWN')) as merchant_name,
+        case
+            when lower(trim(coalesce(counter_party_name, ''))) like '%paypal%'
+                 and trim(coalesce(reference, '')) != ''
+                then 'PayPal · ' || trim(
+                    regexp_replace(
+                        regexp_replace(trim(reference), '(?i)^paypal\s*\*\s*', ''),
+                        '\s+\d{8,}$',
+                        ''
+                    )
+                )
+            else trim(coalesce(counter_party_name, 'UNKNOWN'))
+        end as merchant_name,
         trim(coalesce(reference, '')) as reference,
         upper(trim(coalesce(source, 'UNKNOWN'))) as payment_type,
         upper(trim(coalesce(direction, 'OUT'))) as direction,

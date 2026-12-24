@@ -133,10 +133,17 @@ categorised as (
     from active_cashflow as tx
     left join category_rules_all as rules
         on lower(tx.merchant_name) like '%' || rules.keyword || '%'
-        or lower(tx.reference) like '%' || rules.keyword || '%'
+        or (
+            lower(tx.reference) like '%' || rules.keyword || '%'
+            and rules.keyword != 'paypal'
+        )
     qualify row_number() over (
         partition by tx.transaction_id
-        order by coalesce(rules.priority, 9999) asc, length(coalesce(rules.keyword, '')) desc
+        order by
+            -- Treat a blanket 'paypal' rule as lowest-priority fallback so specific
+            -- underlying PayPal merchants (e.g. ebay, asdatyres, steam) always win.
+            case when rules.keyword = 'paypal' then 9000 else coalesce(rules.priority, 9999) end asc,
+            length(coalesce(rules.keyword, '')) desc
     ) = 1
 )
 

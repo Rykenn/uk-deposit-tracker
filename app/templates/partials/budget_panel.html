@@ -214,7 +214,7 @@
               <input
                 type="text"
                 name="keyword"
-                value="{{ m.merchant_name[:22] | lower }}"
+                value="{{ m.merchant_name.replace('PayPal · ', '')[:22] | lower }}"
                 class="w-32 rounded-md bg-white border border-neutral-300 px-2 py-1 text-xs text-ink focus:border-ink focus:outline-none"
                 title="Keyword to match"
               />
