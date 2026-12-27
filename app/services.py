@@ -12,6 +12,7 @@ Architecture mirrors Databricks Apps + Lakebase (OLTP) over Lakehouse (OLAP):
 
 from __future__ import annotations
 
+import calendar
 import csv
 import io
 import os
@@ -21,7 +22,7 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -287,8 +288,207 @@ def load_budgets(mode: str) -> dict[str, float]:
     return oltp.get_budgets(mode)
 
 
-def save_budgets(mode: str, budgets: dict[str, float]) -> None:
-    oltp.save_budgets(mode, budgets)
+def load_budget_configs(mode: str) -> dict[str, dict[str, Any]]:
+    return oltp.get_budget_configs(mode)
+
+
+def save_budgets(
+    mode: str,
+    budgets: dict[str, float],
+    rollover_flags: dict[str, bool] | None = None,
+) -> None:
+    oltp.save_budgets(mode, budgets, rollover_flags=rollover_flags)
+
+
+def compute_budget_pacing(
+    categories: list[dict[str, Any]],
+    budget_configs: dict[str, dict[str, Any]],
+    monthly_category_spend: list[dict[str, Any]],
+    all_months_ym: list[str],
+    selected_month: str | None = None,
+    reference_today: date | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """Compute per-category rollover/sinking-fund math and monthly pacing for any YYYY-MM."""
+    today = reference_today or date.today()
+    sorted_months = sorted(set(all_months_ym))
+
+    if sorted_months:
+        if selected_month and selected_month in sorted_months:
+            selected_ym = selected_month
+        else:
+            selected_ym = sorted_months[-1]
+        sel_idx = sorted_months.index(selected_ym)
+        prev_month = sorted_months[sel_idx - 1] if sel_idx > 0 else None
+        next_month = sorted_months[sel_idx + 1] if sel_idx < len(sorted_months) - 1 else None
+        prior_months = sorted_months[:sel_idx]
+        months_elapsed = sel_idx + 1
+        latest_ym = sorted_months[-1]
+        recent_3m_ym = set(sorted_months[-3:])
+    else:
+        selected_ym = (
+            selected_month
+            if (selected_month and re.match(r"^\d{4}-\d{2}$", selected_month))
+            else today.strftime("%Y-%m")
+        )
+        prev_month = None
+        next_month = None
+        prior_months = []
+        months_elapsed = 1
+        latest_ym = selected_ym
+        recent_3m_ym = {selected_ym}
+
+    num_recent_months = max(1, len(recent_3m_ym))
+    sel_year, sel_month_num = map(int, selected_ym.split("-"))
+    days_in_month = calendar.monthrange(sel_year, sel_month_num)[1]
+    selected_month_label = datetime(sel_year, sel_month_num, 1).strftime("%B %Y")
+
+    is_current_month = (sel_year == today.year and sel_month_num == today.month)
+    is_past_month = (sel_year, sel_month_num) < (today.year, today.month)
+    if is_current_month:
+        day_of_month = min(today.day, days_in_month)
+        calendar_pace_pct = round((day_of_month / days_in_month) * 100.0, 1)
+    elif is_past_month:
+        day_of_month = days_in_month
+        calendar_pace_pct = 100.0
+    else:
+        day_of_month = 0
+        calendar_pace_pct = 0.0
+
+    spend_by_month_cat: dict[tuple[str, str], float] = {}
+    cat_3m: dict[str, float] = {}
+    cat_ytd: dict[str, float] = {}
+    cat_latest: dict[str, float] = {}
+
+    for row in monthly_category_spend:
+        ym = str(row["month_start"])[:7]
+        cat_k = row["category"]
+        amt = float(row["net_spend_gbp"] or 0.0)
+        spend_by_month_cat[(ym, cat_k)] = round(spend_by_month_cat.get((ym, cat_k), 0.0) + amt, 2)
+        cat_ytd[cat_k] = round(cat_ytd.get(cat_k, 0.0) + amt, 2)
+        if ym in recent_3m_ym:
+            cat_3m[cat_k] = round(cat_3m.get(cat_k, 0.0) + amt, 2)
+        if ym == latest_ym:
+            cat_latest[cat_k] = round(cat_latest.get(cat_k, 0.0) + amt, 2)
+
+    budget_rows: list[dict[str, Any]] = []
+    total_budget = 0.0
+    total_avg_3m = 0.0
+    total_latest_month = 0.0
+    total_spent_month = 0.0
+    rollover_reserve_total = 0.0
+    rollover_count = 0
+
+    for cat in categories:
+        cat_key = cat["key"]
+        cat_label = cat["label"]
+        cfg = budget_configs.get(cat_key, {})
+        budget_amt = float(cfg.get("monthly_budget_gbp", 0.0))
+        is_rollover = bool(cfg.get("is_rollover", False))
+
+        spent_amt = round(spend_by_month_cat.get((selected_ym, cat_key), 0.0), 2)
+        latest_amt = round(cat_latest.get(cat_key, 0.0), 2)
+        avg_3m_amt = round(cat_3m.get(cat_key, 0.0) / num_recent_months, 2)
+        ytd_amt = round(cat_ytd.get(cat_key, 0.0), 2)
+
+        if is_rollover:
+            prior_spend = sum(spend_by_month_cat.get((m, cat_key), 0.0) for m in prior_months)
+            carry_in_amt = round((months_elapsed - 1) * budget_amt - prior_spend, 2)
+            available_amt = round(carry_in_amt + budget_amt, 2)
+            remaining_amt = round(available_amt - spent_amt, 2)
+            rollover_reserve_total += remaining_amt
+            rollover_count += 1
+        else:
+            carry_in_amt = 0.0
+            available_amt = round(budget_amt, 2)
+            remaining_amt = round(budget_amt - spent_amt, 2)
+
+        if available_amt > 0:
+            pct_used = round((spent_amt / available_amt) * 100.0, 1)
+        elif spent_amt > 0 or remaining_amt < 0:
+            pct_used = 100.0
+        else:
+            pct_used = 0.0
+
+        total_budget += budget_amt
+        total_avg_3m += avg_3m_amt
+        total_latest_month += latest_amt
+        total_spent_month += spent_amt
+
+        budget_rows.append(
+            {
+                "key": cat_key,
+                "label": cat_label,
+                "builtin": bool(cat.get("builtin", False)),
+                "budget_gbp": budget_amt,
+                "is_rollover": is_rollover,
+                "spent_gbp": spent_amt,
+                "latest_month_gbp": latest_amt,
+                "avg_3m_gbp": avg_3m_amt,
+                "ytd_gbp": ytd_amt,
+                "carry_in_gbp": carry_in_amt,
+                "available_gbp": available_amt,
+                "remaining_gbp": remaining_amt,
+                "variance_gbp": remaining_amt,
+                "pct_used": pct_used,
+                "is_over": remaining_amt < 0,
+                "months_elapsed": months_elapsed,
+            }
+        )
+
+    total_budget = round(total_budget, 2)
+    total_avg_3m = round(total_avg_3m, 2)
+    total_latest_month = round(total_latest_month, 2)
+    total_spent_month = round(total_spent_month, 2)
+    safe_to_spend = round(total_budget - total_spent_month, 2)
+    pct_spent = (
+        round((total_spent_month / total_budget) * 100.0, 1)
+        if total_budget > 0
+        else (100.0 if total_spent_month > 0 else 0.0)
+    )
+
+    if safe_to_spend < 0:
+        pacing_status = "Over budget"
+        pacing_tone = "danger"
+    elif is_current_month:
+        if pct_spent <= calendar_pace_pct + 5.0:
+            pacing_status = "On pace"
+            pacing_tone = "good"
+        else:
+            pacing_status = "Ahead of pace"
+            pacing_tone = "warn"
+    else:
+        pacing_status = "Under budget"
+        pacing_tone = "good"
+
+    budget_totals = {
+        "budget": total_budget,
+        "avg_3m": total_avg_3m,
+        "latest_month": total_latest_month,
+        "spent_month": total_spent_month,
+        "variance": round(total_budget - total_avg_3m, 2),
+        "month_variance": safe_to_spend,
+        "rollover_reserve_total": round(rollover_reserve_total, 2),
+    }
+    budget_pacing = {
+        "selected_month": selected_ym,
+        "selected_month_label": selected_month_label,
+        "prev_month": prev_month,
+        "next_month": next_month,
+        "total_budget_gbp": total_budget,
+        "total_spent_gbp": total_spent_month,
+        "safe_to_spend_gbp": safe_to_spend,
+        "pct_spent": pct_spent,
+        "is_current_month": is_current_month,
+        "is_past_month": is_past_month,
+        "day_of_month": day_of_month,
+        "days_in_month": days_in_month,
+        "calendar_pace_pct": calendar_pace_pct,
+        "pacing_status": pacing_status,
+        "pacing_tone": pacing_tone,
+        "rollover_count": rollover_count,
+        "rollover_reserve_total_gbp": round(rollover_reserve_total, 2),
+    }
+    return budget_rows, budget_totals, budget_pacing
 
 
 def load_goals(mode: str) -> list[dict[str, Any]]:
@@ -671,7 +871,7 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
     return con
 
 
-def get_dashboard_data(mode: str) -> dict[str, Any]:
+def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str, Any]:
     """Serve live dashboard analytics combining DuckDB OLAP warehouse + SQLite OLTP overlay."""
     con = _open_hybrid_session(mode)
     try:
@@ -799,63 +999,25 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
     ytd_net = round(sum(float(r.get("net_cashflow_gbp") or 0) for r in cashflow_rows), 2)
     ytd_savings_rate = round((ytd_net / ytd_income) * 100.0, 1) if ytd_income > 0 else 0.0
 
-    # Dynamic category budget rows
-    all_months = [r["month_start"] for r in cashflow_rows]
-    recent_3m_months = set(all_months[-3:]) if all_months else set()
-    latest_month_key = all_months[-1] if all_months else None
-    num_recent_months = max(1, len(recent_3m_months))
-
-    cat_latest: dict[str, float] = {}
-    cat_3m: dict[str, float] = {}
-    cat_ytd: dict[str, float] = {}
-    for row in monthly_category_spend:
-        cat_k = row["category"]
-        amt = float(row["net_spend_gbp"] or 0.0)
-        cat_ytd[cat_k] = round(cat_ytd.get(cat_k, 0.0) + amt, 2)
-        if row["month_start"] in recent_3m_months:
-            cat_3m[cat_k] = round(cat_3m.get(cat_k, 0.0) + amt, 2)
-        if row["month_start"] == latest_month_key:
-            cat_latest[cat_k] = round(cat_latest.get(cat_k, 0.0) + amt, 2)
+    # Dynamic category budget rows with Spec 03 rollover & monthly pacing
+    all_months_ym = sorted({r["month_start"][:7] for r in cashflow_rows})
 
     categories = load_categories(mode)
     known_keys = {c["key"] for c in categories}
-    for discovered in sorted(cat_ytd.keys()):
+    discovered_cats = sorted({row["category"] for row in monthly_category_spend})
+    for discovered in discovered_cats:
         if discovered not in known_keys and discovered != "income":
             categories.insert(-1, {"key": discovered, "label": discovered.replace("_", " ").title(), "builtin": False})
             known_keys.add(discovered)
 
-    budgets = load_budgets(mode)
-    budget_rows: list[dict[str, Any]] = []
-    total_budget = 0.0
-    total_avg_3m = 0.0
-    total_latest_month = 0.0
-
-    for cat in categories:
-        cat_key = cat["key"]
-        cat_label = cat["label"]
-        budget_amt = float(budgets.get(cat_key, 0.0))
-        latest_amt = round(cat_latest.get(cat_key, 0.0), 2)
-        avg_3m_amt = round(cat_3m.get(cat_key, 0.0) / num_recent_months, 2)
-        ytd_amt = round(cat_ytd.get(cat_key, 0.0), 2)
-        pct_used = round((avg_3m_amt / budget_amt) * 100.0, 1) if budget_amt > 0 else (100.0 if avg_3m_amt > 0 else 0.0)
-        variance = round(budget_amt - avg_3m_amt, 2)
-        total_budget += budget_amt
-        total_avg_3m += avg_3m_amt
-        total_latest_month += latest_amt
-        budget_rows.append(
-            {
-                "key": cat_key,
-                "label": cat_label,
-                "builtin": bool(cat.get("builtin", False)),
-                "budget_gbp": budget_amt,
-                "latest_month_gbp": latest_amt,
-                "avg_3m_gbp": avg_3m_amt,
-                "ytd_gbp": ytd_amt,
-                "variance_gbp": variance,
-                "pct_used": pct_used,
-                "is_over": avg_3m_amt > budget_amt,
-            }
-        )
+    budget_configs = load_budget_configs(mode)
+    budget_rows, budget_totals, budget_pacing = compute_budget_pacing(
+        categories=categories,
+        budget_configs=budget_configs,
+        monthly_category_spend=monthly_category_spend,
+        all_months_ym=all_months_ym,
+        selected_month=selected_month,
+    )
 
     current_deposit = float(latest_deposit.get("house_deposit_balance_gbp") or 0.0)
     current_net_worth = float(latest_net_worth.get("total_net_worth_gbp") or 0.0)
@@ -919,12 +1081,8 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
         },
         "goals": evaluated_goals,
         "budget_rows": budget_rows,
-        "budget_totals": {
-            "budget": round(total_budget, 2),
-            "avg_3m": round(total_avg_3m, 2),
-            "latest_month": round(total_latest_month, 2),
-            "variance": round(total_budget - total_avg_3m, 2),
-        },
+        "budget_totals": budget_totals,
+        "budget_pacing": budget_pacing,
         "uncategorised_merchants": uncategorised_merchants,
         "recent_transactions": recent_transactions,
         "snapshots": snapshots_raw[:30],

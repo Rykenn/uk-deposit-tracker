@@ -128,9 +128,13 @@ def partial_sync_badge(request: Request, data_mode: str | None = Cookie(default=
 
 
 @app.get("/partials/budget", response_class=HTMLResponse)
-def partial_budget(request: Request, data_mode: str | None = Cookie(default=None)):
+def partial_budget(
+    request: Request,
+    month: str | None = None,
+    data_mode: str | None = Cookie(default=None),
+):
     mode = _resolve_mode(data_mode)
-    ctx = services.get_dashboard_data(mode)
+    ctx = services.get_dashboard_data(mode, selected_month=month)
     ctx["request"] = request
     return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
 
@@ -408,7 +412,9 @@ def delete_goal(
 async def save_budgets_route(request: Request, data_mode: str | None = Cookie(default=None)):
     mode = _resolve_mode(data_mode)
     form = await request.form()
+    selected_month = str(form.get("month") or "").strip() or None
     budgets = services.load_budgets(mode)
+    rollover_flags: dict[str, bool] = {}
     for cat in services.load_categories(mode):
         cat_key = cat["key"]
         raw_val = form.get(f"budget_{cat_key}")
@@ -417,11 +423,12 @@ async def save_budgets_route(request: Request, data_mode: str | None = Cookie(de
                 budgets[cat_key] = max(0.0, float(raw_val))
             except ValueError:
                 pass
-    services.save_budgets(mode, budgets)
+        rollover_flags[cat_key] = form.get(f"rollover_{cat_key}") is not None
+    services.save_budgets(mode, budgets, rollover_flags=rollover_flags)
 
-    ctx = services.get_dashboard_data(mode)
+    ctx = services.get_dashboard_data(mode, selected_month=selected_month)
     ctx["request"] = request
-    ctx["budget_notice"] = "Monthly budgets saved."
+    ctx["budget_notice"] = "Monthly budgets & rollover settings saved."
     return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
 
 
@@ -430,11 +437,12 @@ def add_category_route(
     request: Request,
     name: str = Form(...),
     monthly_budget: float = Form(0.0),
+    month: str | None = Form(None),
     data_mode: str | None = Cookie(default=None),
 ):
     mode = _resolve_mode(data_mode)
     res = services.create_category(mode=mode, name=name, monthly_budget=monthly_budget)
-    ctx = services.get_dashboard_data(mode)
+    ctx = services.get_dashboard_data(mode, selected_month=month)
     ctx["request"] = request
     ctx["budget_notice"] = res.title if res.ok else f"{res.title}: {res.detail}"
     return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
@@ -444,11 +452,12 @@ def add_category_route(
 def delete_category_route(
     request: Request,
     key: str = Form(...),
+    month: str | None = Form(None),
     data_mode: str | None = Cookie(default=None),
 ):
     mode = _resolve_mode(data_mode)
     res = services.delete_category(mode=mode, key=key)
-    ctx = services.get_dashboard_data(mode)
+    ctx = services.get_dashboard_data(mode, selected_month=month)
     ctx["request"] = request
     ctx["budget_notice"] = res.title if res.ok else f"{res.title}: {res.detail}"
     return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
