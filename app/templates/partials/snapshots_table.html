@@ -2,19 +2,21 @@
   {% include "partials/sync_status.html" %}
 
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-    <!-- Log Live Account Balances Form -->
-    <div class="bg-white border border-neutral-200 rounded-lg p-5">
-      <h3 class="text-sm font-semibold text-ink">Log savings &amp; ISA balances</h3>
-      <p class="text-xs text-neutral-500 mt-0.5">
-        Saves immediately and updates your deposit KPIs and net worth live.
-      </p>
+    <!-- Dynamic Balance Snapshot Logger + Flexible Account Registry (Spec 05) -->
+    <div class="bg-white border border-neutral-200 rounded-lg p-5 space-y-5">
+      <div>
+        <h3 class="text-sm font-semibold text-ink">Log account balances</h3>
+        <p class="text-xs text-neutral-500 mt-0.5">
+          Updates deposit KPIs and full net worth (Assets &minus; Liabilities) live in SQLite OLTP.
+        </p>
+      </div>
 
       <form
         hx-post="/actions/snapshots"
         hx-target="#snapshots-section"
         hx-swap="outerHTML"
         hx-disabled-elt="find button[type=submit]"
-        class="mt-4 space-y-3"
+        class="space-y-4"
       >
         <div>
           <label class="block text-xs font-medium text-neutral-600 mb-1">Snapshot date</label>
@@ -26,45 +28,80 @@
             class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
           />
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label class="block text-xs font-medium text-neutral-600 mb-1">Tembo LISA (£)</label>
-            <input
-              type="number"
-              name="tembo_lisa"
-              step="0.01"
-              min="0"
-              required
-              value="{{ '%.2f' | format(latest_balances.tembo_lisa) }}"
-              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
-            />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-neutral-600 mb-1">T212 Cash ISA (£)</label>
-            <input
-              type="number"
-              name="t212_cash_isa"
-              step="0.01"
-              min="0"
-              required
-              value="{{ '%.2f' | format(latest_balances.t212_cash_isa) }}"
-              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
-            />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-neutral-600 mb-1">T212 S&amp;S ISA (£)</label>
-            <input
-              type="number"
-              name="t212_stocks_isa"
-              step="0.01"
-              min="0"
-              required
-              value="{{ '%.2f' | format(latest_balances.t212_stocks_isa) }}"
-              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
-            />
+
+        {% if account_groups.deposit_assets %}
+        <div class="space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-forest-700">House deposit eligible</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {% for acct in account_groups.deposit_assets %}
+            <div>
+              <label class="block text-xs font-medium text-neutral-600 mb-1 truncate" title="{{ acct.display_name }} ({{ acct.account_type }})">
+                {{ acct.display_name }} (£)
+              </label>
+              <input
+                type="number"
+                name="balance_{{ acct.account_name }}"
+                step="0.01"
+                min="0"
+                required
+                value="{{ '%.2f' | format(acct.latest_balance_gbp) }}"
+                class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
+              />
+            </div>
+            {% endfor %}
           </div>
         </div>
-        <div class="pt-2 flex items-center justify-end gap-3">
+        {% endif %}
+
+        {% if account_groups.long_term_assets %}
+        <div class="space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-neutral-500">Long-term assets</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {% for acct in account_groups.long_term_assets %}
+            <div>
+              <label class="block text-xs font-medium text-neutral-600 mb-1 truncate" title="{{ acct.display_name }} ({{ acct.account_type }})">
+                {{ acct.display_name }} (£)
+              </label>
+              <input
+                type="number"
+                name="balance_{{ acct.account_name }}"
+                step="0.01"
+                min="0"
+                required
+                value="{{ '%.2f' | format(acct.latest_balance_gbp) }}"
+                class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
+              />
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        {% if account_groups.liabilities %}
+        <div class="space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-red-700">Liabilities (subtracted from net worth)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {% for acct in account_groups.liabilities %}
+            <div>
+              <label class="block text-xs font-medium text-neutral-600 mb-1 truncate" title="{{ acct.display_name }} ({{ acct.account_type }})">
+                {{ acct.display_name }} (£)
+              </label>
+              <input
+                type="number"
+                name="balance_{{ acct.account_name }}"
+                step="0.01"
+                min="0"
+                required
+                value="{{ '%.2f' | format(acct.latest_balance_gbp) }}"
+                class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-sm text-ink tabular-nums focus:border-ink focus:outline-none"
+              />
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        <div class="pt-2 border-t border-neutral-100 flex items-center justify-end gap-3">
           <span class="htmx-indicator text-xs text-neutral-500">Saving...</span>
           <button
             type="submit"
@@ -74,13 +111,109 @@
           </button>
         </div>
       </form>
+
+      <!-- Add Account Form (Inline) -->
+      <details class="pt-3 border-t border-neutral-200/80">
+        <summary class="cursor-pointer text-xs font-semibold text-ink select-none hover:text-forest-700 transition">
+          + Add or manage accounts ({{ accounts | length }} active)
+        </summary>
+        <div class="mt-3 space-y-4">
+          <form
+            hx-post="/accounts/add"
+            hx-target="#snapshots-section"
+            hx-swap="outerHTML"
+            hx-disabled-elt="find button[type=submit]"
+            class="rounded-md bg-neutral-50 border border-neutral-200/80 p-3 space-y-2.5"
+          >
+            <div class="text-xs font-medium text-ink">Register a new asset or liability</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                name="display_name"
+                required
+                placeholder="e.g. Workplace Pension, Premium Bonds, Car Finance"
+                class="rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
+              />
+              <select
+                name="account_type"
+                class="rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
+              >
+                {% for t in account_types %}
+                <option value="{{ t }}">{{ t }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-3 text-xs">
+                <select
+                  name="asset_class"
+                  class="rounded-md bg-white border border-neutral-300 px-2.5 py-1 text-xs text-ink focus:border-ink focus:outline-none"
+                >
+                  <option value="asset">Asset (+)</option>
+                  <option value="liability">Liability (&minus;)</option>
+                </select>
+                <label class="inline-flex items-center gap-1.5 text-xs text-neutral-600 cursor-pointer">
+                  <input type="checkbox" name="is_house_deposit_eligible" value="1" class="rounded border-neutral-300 accent-forest-700" />
+                  <span>House deposit eligible</span>
+                </label>
+              </div>
+              <button
+                type="submit"
+                class="rounded-md bg-ink hover:bg-neutral-800 text-white font-medium text-xs px-3 py-1.5 transition"
+              >
+                Add account
+              </button>
+            </div>
+          </form>
+
+          <!-- Active & Archived Accounts List -->
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-medium text-neutral-500">Active accounts</div>
+            <div class="flex flex-wrap gap-1.5">
+              {% for acct in accounts %}
+              <form
+                hx-post="/accounts/{{ acct.account_name }}/archive"
+                hx-target="#snapshots-section"
+                hx-swap="outerHTML"
+                class="inline-flex items-center gap-1.5 rounded bg-neutral-100 px-2 py-0.5 text-[11px]"
+              >
+                <span class="font-medium text-ink">{{ acct.display_name }}</span>
+                <span class="text-neutral-400">
+                  {{ 'Liability' if acct.asset_class == 'liability' else ('Deposit' if acct.is_house_deposit_eligible else 'Asset') }}
+                </span>
+                <button type="submit" class="text-neutral-400 hover:text-red-600 ml-0.5" title="Archive account (keeps history)">×</button>
+              </form>
+              {% endfor %}
+            </div>
+
+            {% if archived_accounts %}
+            <div class="pt-2">
+              <div class="text-[11px] font-medium text-neutral-400 mb-1">Archived (history preserved)</div>
+              <div class="flex flex-wrap gap-1.5">
+                {% for acct in archived_accounts %}
+                <form
+                  hx-post="/accounts/{{ acct.account_name }}/restore"
+                  hx-target="#snapshots-section"
+                  hx-swap="outerHTML"
+                  class="inline-flex items-center gap-1.5 rounded border border-neutral-200 bg-white px-2 py-0.5 text-[11px] text-neutral-500"
+                >
+                  <span>{{ acct.display_name }}</span>
+                  <button type="submit" class="text-forest-700 hover:underline font-medium">Restore</button>
+                </form>
+                {% endfor %}
+              </div>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </details>
     </div>
 
     <!-- Snapshot History Table -->
     <div class="bg-white border border-neutral-200 rounded-lg p-5">
       <h3 class="text-sm font-semibold text-ink">Recorded snapshots</h3>
-      <p class="text-xs text-neutral-500 mt-0.5">Latest recorded balances across deposit-eligible and long-term ISA accounts.</p>
-      <div class="mt-3 overflow-x-auto max-h-72 overflow-y-auto">
+      <p class="text-xs text-neutral-500 mt-0.5">Latest recorded balances across deposit-eligible accounts, long-term assets, and liabilities.</p>
+      <div class="mt-3 overflow-x-auto max-h-96 overflow-y-auto">
         <table class="w-full text-left text-xs tabular-nums">
           <thead class="text-neutral-500 border-b border-neutral-200 sticky top-0 bg-white">
             <tr>
@@ -95,13 +228,17 @@
             <tr>
               <td class="py-2 pr-3 text-neutral-500 whitespace-nowrap">{{ s.snapshot_date }}</td>
               <td class="py-2 pr-3 font-medium text-ink">
-                <div>{{ s.account_name }} <span class="font-normal text-neutral-400">({{ s.account_type }})</span></div>
-                <div class="sm:hidden text-[11px] font-normal text-neutral-400">{{ 'House deposit' if s.is_house_deposit_eligible else 'Long-term' }}</div>
+                <div>{{ s.display_name or s.account_name }} <span class="font-normal text-neutral-400">({{ s.account_type }})</span></div>
+                <div class="sm:hidden text-[11px] font-normal {{ 'text-red-700' if s.asset_class == 'liability' else 'text-neutral-400' }}">
+                  {{ 'Liability' if s.asset_class == 'liability' else ('House deposit' if s.is_house_deposit_eligible else 'Long-term asset') }}
+                </div>
               </td>
-              <td class="py-2 pr-3 text-neutral-600 hidden sm:table-cell whitespace-nowrap">
-                {{ 'House deposit' if s.is_house_deposit_eligible else 'Long-term' }}
+              <td class="py-2 pr-3 hidden sm:table-cell whitespace-nowrap {{ 'text-red-700 font-medium' if s.asset_class == 'liability' else 'text-neutral-600' }}">
+                {{ 'Liability' if s.asset_class == 'liability' else ('House deposit' if s.is_house_deposit_eligible else 'Long-term asset') }}
               </td>
-              <td class="py-2 text-right font-semibold text-ink whitespace-nowrap">{{ s.balance_gbp | gbp(2) }}</td>
+              <td class="py-2 text-right font-semibold whitespace-nowrap {{ 'text-red-700' if s.asset_class == 'liability' else 'text-ink' }}">
+                {{ ('-' if s.asset_class == 'liability' else '') }}{{ s.balance_gbp | gbp(2) }}
+              </td>
             </tr>
             {% endfor %}
           </tbody>

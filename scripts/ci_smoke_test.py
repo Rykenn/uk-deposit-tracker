@@ -226,8 +226,46 @@ def verify_oltp_and_hybrid_overlay() -> None:
     alert_types = {a["alert_type"] for a in data["spending_alerts"]}
     assert "isa_tax_year_countdown" in alert_types, f"Expected isa_tax_year_countdown in {alert_types}"
 
+    # Verify Spec 05: Flexible account registry, custom asset & liability net worth arithmetic
+    base_dash = services.get_dashboard_data("demo")
+    base_deposit = float(base_dash["current_deposit_gbp"])
+    base_nw = float(base_dash["current_net_worth_gbp"])
+    base_lt = float(base_dash["latest_net_worth"]["long_term_investments_gbp"])
+    base_bal = dict(base_dash["latest_balances"])
+
+    add_pen = services.add_account("demo", "Workplace Pension", "Pension", "asset", False)
+    assert add_pen.ok, add_pen
+    # Even if someone passes is_house_deposit_eligible=True for a liability, it must stay excluded from deposit fund
+    add_car = services.add_account("demo", "Car Finance", "Liability", "liability", True)
+    assert add_car.ok, add_car
+
+    snap_res = services.upsert_dynamic_snapshots(
+        mode="demo",
+        snapshot_date="2026-12-31",
+        balances_by_account={
+            "tembo_lisa": base_bal["tembo_lisa"],
+            "t212_cash_isa": base_bal["t212_cash_isa"],
+            "t212_stocks_isa": base_bal["t212_stocks_isa"],
+            "workplace_pension": 12_000.0,
+            "car_finance": 4_000.0,
+        },
+    )
+    assert snap_res.ok, snap_res
+    after_s5 = services.get_dashboard_data("demo")
+    assert abs(float(after_s5["current_deposit_gbp"]) - base_deposit) < 0.01, (
+        "Custom pension & liability must not change house_deposit_balance_gbp"
+    )
+    assert abs(float(after_s5["latest_net_worth"]["long_term_investments_gbp"]) - (base_lt + 12_000.0)) < 0.01
+    assert abs(float(after_s5["latest_net_worth"]["total_liabilities_gbp"]) - 4_000.0) < 0.01
+    assert abs(float(after_s5["current_net_worth_gbp"]) - (base_nw + 8_000.0)) < 0.01
+    assert abs(
+        float(after_s5["latest_net_worth"]["total_assets_gbp"])
+        - float(after_s5["latest_net_worth"]["total_liabilities_gbp"])
+        - float(after_s5["current_net_worth_gbp"])
+    ) < 0.01
+
     print(
-        f"[OK] Hybrid OLAP+OLTP, Specs 02-04 verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
+        f"[OK] Hybrid OLAP+OLTP, Specs 02-05 verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
         f"net worth: £{data['current_net_worth_gbp']:,.2f}, ledger: {ledger['total_count']} tx, "
         f"recurring: {len(data['recurring_bills'])}, alerts: {len(data['spending_alerts'])})"
     )
@@ -370,6 +408,36 @@ def verify_http_endpoints(port: int = 8771) -> None:
         with urllib.request.urlopen(rst_req, timeout=5) as r:
             assert r.status == 200
         print(f"[OK] POST /recurring/{sample_bill_id}/restore -> 200")
+
+        # Verify Spec 05 account registry & dynamic snapshot HTTP endpoints
+        add_acct_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/accounts/add",
+            data=urllib.parse.urlencode(
+                {
+                    "display_name": "Premium Bonds",
+                    "account_type": "Premium Bonds",
+                    "asset_class": "asset",
+                    "is_house_deposit_eligible": "1",
+                }
+            ).encode("utf-8"),
+            headers={"Cookie": "data_mode=demo", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(add_acct_req, timeout=5) as r:
+            body = r.read().decode("utf-8")
+            assert r.status == 200
+            assert "Premium Bonds" in body
+        print("[OK] POST /accounts/add -> 200")
+
+        arch_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/accounts/premium_bonds/archive",
+            data=b"",
+            headers={"Cookie": "data_mode=demo"},
+            method="POST",
+        )
+        with urllib.request.urlopen(arch_req, timeout=5) as r:
+            assert r.status == 200
+        print("[OK] POST /accounts/premium_bonds/archive -> 200")
 
         req_fc = urllib.request.Request(
             f"http://127.0.0.1:{port}/api/forecast?starting_balance=25000&monthly_contribution=1000&horizon_months=36&annual_aer_pct=4.5&include_lisa_bonus=true",

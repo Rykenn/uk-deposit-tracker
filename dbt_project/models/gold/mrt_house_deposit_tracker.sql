@@ -1,15 +1,17 @@
 with eligible_snapshots as (
-    -- Only include house-deposit-eligible accounts (Tembo LISA + T212 Cash ISA).
-    -- Excludes long-term investments such as T212 Stocks & Shares ISA.
+    -- Only include house-deposit-eligible asset accounts (Tembo LISA + T212 Cash ISA + any custom deposit-eligible savings).
+    -- Excludes long-term investments (e.g. T212 Stocks & Shares ISA, pensions) and all liabilities.
     select
         snapshot_date,
         month_start,
         uk_tax_year,
         cast(round(sum(case when account_name = 'tembo_lisa' then balance_gbp else 0 end), 2) as decimal(12, 2)) as tembo_lisa_balance_gbp,
         cast(round(sum(case when account_name = 't212_cash_isa' then balance_gbp else 0 end), 2) as decimal(12, 2)) as t212_cash_isa_balance_gbp,
+        cast(round(sum(case when account_name not in ('tembo_lisa', 't212_cash_isa') then balance_gbp else 0 end), 2) as decimal(12, 2)) as other_deposit_eligible_gbp,
         cast(round(sum(balance_gbp), 2) as decimal(12, 2)) as house_deposit_balance_gbp
     from {{ ref('stg_account_snapshots') }}
     where is_house_deposit_eligible = true
+      and asset_class = 'asset'
     group by snapshot_date, month_start, uk_tax_year
 ),
 
@@ -64,6 +66,7 @@ final as (
         e.uk_tax_year,
         e.tembo_lisa_balance_gbp,
         e.t212_cash_isa_balance_gbp,
+        e.other_deposit_eligible_gbp,
         e.house_deposit_balance_gbp,
 
         cast({{ var('deposit_target_1_gbp') }} as decimal(12, 2)) as target_35k_gbp,

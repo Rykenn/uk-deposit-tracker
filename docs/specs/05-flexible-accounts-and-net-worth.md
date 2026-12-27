@@ -61,8 +61,8 @@ Right now, account snapshots are hardcoded to three specific UK accounts (`tembo
 
 ## 4. Acceptance Criteria & Test Plan
 
-- [ ] Existing 3-account `data/private/app_oltp.db` migrates seamlessly with zero data loss.
-- [ ] Adding a custom asset (e.g. `Workplace Pension`) increases `long_term_investments_gbp` and `total_net_worth_gbp` without affecting `house_deposit_balance_gbp`.
-- [ ] Adding a liability (e.g. `Car Finance`) reduces `total_net_worth_gbp` (`assets - liabilities`) without affecting `house_deposit_balance_gbp`.
-- [ ] `assert_deposit_tracker_excludes_ineligible_accounts.sql` and all dbt tests continue to pass on both Demo and Private datasets.
-- [ ] `scripts/ci_smoke_test.py` tests custom account creation, snapshot logging, and net worth arithmetic.
+- [x] Existing 3-account `data/private/app_oltp.db` migrates seamlessly with zero data loss.
+- [x] Adding a custom asset (e.g. `Workplace Pension`) increases `long_term_investments_gbp` and `total_net_worth_gbp` without affecting `house_deposit_balance_gbp`.
+- [x] Adding a liability (e.g. `Car Finance`) reduces `total_net_worth_gbp` (`assets - liabilities`) without affecting `house_deposit_balance_gbp`.
+- [x] `assert_deposit_tracker_excludes_ineligible_accounts.sql` and all dbt tests continue to pass on both Demo and Private datasets.
+- [x] `scripts/ci_smoke_test.py` tests custom account creation, snapshot logging, and net worth arithmetic.

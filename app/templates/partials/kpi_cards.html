@@ -14,9 +14,12 @@
     <div class="mt-2 text-2xl font-semibold tracking-tight text-ink tabular-nums">
       {{ latest_deposit.house_deposit_balance_gbp | gbp(2) }}
     </div>
-    <div class="mt-3 pt-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 tabular-nums">
+    <div class="mt-3 pt-3 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-1 text-xs text-neutral-500 tabular-nums">
       <span>Tembo LISA <strong class="font-medium text-neutral-800">{{ latest_deposit.tembo_lisa_balance_gbp | gbp(0) }}</strong></span>
       <span>T212 Cash <strong class="font-medium text-neutral-800">{{ latest_deposit.t212_cash_isa_balance_gbp | gbp(0) }}</strong></span>
+      {% if (latest_deposit.other_deposit_eligible_gbp or 0) > 0 %}
+      <span>Other <strong class="font-medium text-neutral-800">{{ latest_deposit.other_deposit_eligible_gbp | gbp(0) }}</strong></span>
+      {% endif %}
     </div>
   </div>
 
@@ -30,10 +33,17 @@
       {{ latest_net_worth.total_net_worth_gbp | gbp(2) }}
     </div>
     <div class="mt-3 pt-3 border-t border-neutral-100">
+      {% if (latest_net_worth.total_liabilities_gbp or 0) > 0 %}
       <div class="flex items-center justify-between text-xs text-neutral-500 tabular-nums mb-1.5">
-        <span>S&amp;S ISA (long-term)</span>
+        <span>Assets <strong class="font-medium text-neutral-800">{{ latest_net_worth.total_assets_gbp | gbp(0) }}</strong></span>
+        <span>Debt <strong class="font-medium text-red-700">-{{ latest_net_worth.total_liabilities_gbp | gbp(0) }}</strong></span>
+      </div>
+      {% else %}
+      <div class="flex items-center justify-between text-xs text-neutral-500 tabular-nums mb-1.5">
+        <span>Long-term assets</span>
         <strong class="font-medium text-neutral-800">{{ latest_net_worth.long_term_investments_gbp | gbp(0) }}</strong>
       </div>
+      {% endif %}
       <div class="h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden flex">
         <div class="bg-forest-700 h-full" style="width: {{ latest_net_worth.house_deposit_share_pct or 0 }}%"></div>
         <div class="bg-neutral-400 h-full" style="width: {{ latest_net_worth.long_term_investments_share_pct or 0 }}%"></div>

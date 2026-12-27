@@ -80,6 +80,41 @@ DEFAULT_BUDGETS: dict[str, float] = {
     "uncategorised": 100.0,
 }
 
+DEFAULT_ACCOUNTS: list[dict[str, Any]] = [
+    {
+        "account_name": "tembo_lisa",
+        "display_name": "Tembo LISA",
+        "account_type": "LISA",
+        "asset_class": "asset",
+        "is_house_deposit_eligible": True,
+    },
+    {
+        "account_name": "t212_cash_isa",
+        "display_name": "T212 Cash ISA",
+        "account_type": "Cash ISA",
+        "asset_class": "asset",
+        "is_house_deposit_eligible": True,
+    },
+    {
+        "account_name": "t212_stocks_isa",
+        "display_name": "T212 S&S ISA",
+        "account_type": "Stocks & Shares ISA",
+        "asset_class": "asset",
+        "is_house_deposit_eligible": False,
+    },
+]
+
+ACCOUNT_TYPES: list[str] = [
+    "LISA",
+    "Cash ISA",
+    "Stocks & Shares ISA",
+    "Savings",
+    "Premium Bonds",
+    "Pension",
+    "General Investment",
+    "Liability",
+]
+
 
 def mode_data_dir(mode: str) -> Path:
     return PRIVATE_DATA_DIR if mode == "private" else DEMO_DATA_DIR
@@ -95,6 +130,10 @@ def _utc_now() -> str:
 
 def slugify_category(name: str) -> str:
     return re.sub(r"[^a-z0-9/]+", "_", name.strip().lower()).strip("_/")[:40]
+
+
+def slugify_account(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")[:40]
 
 
 def _normalize_date(raw_d: str) -> str | None:
@@ -168,10 +207,21 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS app_accounts (
+            account_name TEXT PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            account_type TEXT NOT NULL,
+            asset_class TEXT NOT NULL DEFAULT 'asset',
+            is_house_deposit_eligible INTEGER NOT NULL DEFAULT 0,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS app_account_snapshots (
             snapshot_date TEXT NOT NULL,
             account_name TEXT NOT NULL,
             account_type TEXT NOT NULL,
+            asset_class TEXT NOT NULL DEFAULT 'asset',
             is_house_deposit_eligible INTEGER NOT NULL,
             balance_gbp REAL NOT NULL,
             updated_at TEXT NOT NULL,
@@ -202,6 +252,52 @@ def _init_schema(conn: sqlite3.Connection) -> None:
     budget_cols = {row["name"] for row in conn.execute("PRAGMA table_info(app_budgets)").fetchall()}
     if "is_rollover" not in budget_cols:
         conn.execute("ALTER TABLE app_budgets ADD COLUMN is_rollover INTEGER NOT NULL DEFAULT 0")
+    snap_cols = {row["name"] for row in conn.execute("PRAGMA table_info(app_account_snapshots)").fetchall()}
+    if "asset_class" not in snap_cols:
+        conn.execute("ALTER TABLE app_account_snapshots ADD COLUMN asset_class TEXT NOT NULL DEFAULT 'asset'")
+
+    # Ensure default accounts exist and any previously recorded snapshot accounts are registered
+    now = _utc_now()
+    existing_acct_count = conn.execute("SELECT count(*) FROM app_accounts").fetchone()[0]
+    if existing_acct_count == 0:
+        for acct in DEFAULT_ACCOUNTS:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO app_accounts
+                (account_name, display_name, account_type, asset_class, is_house_deposit_eligible, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?)
+                """,
+                (
+                    acct["account_name"],
+                    acct["display_name"],
+                    acct["account_type"],
+                    acct["asset_class"],
+                    1 if acct["is_house_deposit_eligible"] else 0,
+                    now,
+                ),
+            )
+    snap_accounts = conn.execute(
+        """
+        SELECT DISTINCT account_name, account_type, asset_class, is_house_deposit_eligible
+        FROM app_account_snapshots
+        """
+    ).fetchall()
+    for s in snap_accounts:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO app_accounts
+            (account_name, display_name, account_type, asset_class, is_house_deposit_eligible, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?)
+            """,
+            (
+                s["account_name"],
+                str(s["account_name"]).replace("_", " ").title(),
+                s["account_type"],
+                s["asset_class"] or "asset",
+                int(s["is_house_deposit_eligible"]),
+                now,
+            ),
+        )
     conn.commit()
 
 
@@ -550,6 +646,89 @@ def delete_rule(mode: str, keyword: str) -> tuple[bool, str]:
 
 
 # ---------------------------------------------------------------------------
+# Flexible Accounts Registry CRUD (Spec 05)
+# ---------------------------------------------------------------------------
+
+
+def list_accounts(mode: str, include_archived: bool = False) -> list[dict[str, Any]]:
+    with _connect(mode) as conn:
+        where_sql = "" if include_archived else "WHERE is_active = 1"
+        rows = conn.execute(
+            f"""
+            SELECT account_name, display_name, account_type, asset_class, is_house_deposit_eligible, is_active, created_at
+            FROM app_accounts
+            {where_sql}
+            ORDER BY
+                CASE WHEN asset_class = 'asset' AND is_house_deposit_eligible = 1 THEN 1
+                     WHEN asset_class = 'asset' THEN 2
+                     ELSE 3 END ASC,
+                created_at ASC,
+                display_name ASC
+            """
+        ).fetchall()
+        return [
+            {
+                "account_name": r["account_name"],
+                "display_name": r["display_name"],
+                "account_type": r["account_type"],
+                "asset_class": r["asset_class"] or "asset",
+                "is_house_deposit_eligible": bool(r["is_house_deposit_eligible"]),
+                "is_active": bool(r["is_active"]),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+
+def add_account(
+    mode: str,
+    display_name: str,
+    account_type: str,
+    asset_class: str = "asset",
+    is_house_deposit_eligible: bool = False,
+) -> tuple[bool, str]:
+    clean_display = (display_name or "").strip()[:60]
+    slug = slugify_account(clean_display)
+    if not clean_display or not slug:
+        return False, "Provide a valid account name."
+
+    clean_class = "liability" if str(asset_class).strip().lower() == "liability" else "asset"
+    clean_type = (account_type or ("Liability" if clean_class == "liability" else "Savings")).strip()[:40]
+    deposit_elig = 1 if (is_house_deposit_eligible and clean_class == "asset") else 0
+
+    with _connect(mode) as conn:
+        exists = conn.execute("SELECT 1 FROM app_accounts WHERE account_name = ?", (slug,)).fetchone()
+        if exists:
+            return False, f"Account '{clean_display}' ({slug}) already exists."
+        conn.execute(
+            """
+            INSERT INTO app_accounts
+            (account_name, display_name, account_type, asset_class, is_house_deposit_eligible, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?)
+            """,
+            (slug, clean_display, clean_type, clean_class, deposit_elig, _utc_now()),
+        )
+        conn.commit()
+    return True, f"Added {clean_class} account '{clean_display}'."
+
+
+def set_account_active(mode: str, account_name: str, is_active: bool) -> tuple[bool, str]:
+    slug = (account_name or "").strip().lower()
+    if not slug:
+        return False, "Missing account name."
+    with _connect(mode) as conn:
+        cur = conn.execute(
+            "UPDATE app_accounts SET is_active = ? WHERE account_name = ?",
+            (1 if is_active else 0, slug),
+        )
+        if cur.rowcount == 0:
+            return False, f"Account '{slug}' not found."
+        conn.commit()
+    verb = "Restored" if is_active else "Archived"
+    return True, f"{verb} account '{slug}'."
+
+
+# ---------------------------------------------------------------------------
 # Account Snapshots CRUD (Instant OLTP write + marks warehouse unsynced)
 # ---------------------------------------------------------------------------
 
@@ -558,7 +737,7 @@ def list_snapshots(mode: str) -> list[dict[str, Any]]:
     with _connect(mode) as conn:
         rows = conn.execute(
             """
-            SELECT snapshot_date, account_name, account_type, is_house_deposit_eligible, balance_gbp
+            SELECT snapshot_date, account_name, account_type, asset_class, is_house_deposit_eligible, balance_gbp
             FROM app_account_snapshots
             ORDER BY snapshot_date DESC, account_name ASC
             """
@@ -568,11 +747,55 @@ def list_snapshots(mode: str) -> list[dict[str, Any]]:
                 "snapshot_date": r["snapshot_date"],
                 "account_name": r["account_name"],
                 "account_type": r["account_type"],
+                "asset_class": r["asset_class"] or "asset",
                 "is_house_deposit_eligible": bool(r["is_house_deposit_eligible"]),
                 "balance_gbp": round(float(r["balance_gbp"]), 2),
             }
             for r in rows
         ]
+
+
+def upsert_snapshot_balances(
+    mode: str,
+    snapshot_date: str,
+    balances_by_account: dict[str, float],
+) -> tuple[bool, str]:
+    parsed_date = date.fromisoformat(snapshot_date.strip()).isoformat()
+    accounts_map = {a["account_name"]: a for a in list_accounts(mode, include_archived=True)}
+    now = _utc_now()
+    entries: list[tuple[Any, ...]] = []
+    for acct_name, raw_bal in balances_by_account.items():
+        meta = accounts_map.get(acct_name)
+        if not meta:
+            continue
+        bal = round(max(0.0, float(raw_bal)), 2)
+        elig = 1 if (meta["is_house_deposit_eligible"] and meta["asset_class"] == "asset") else 0
+        entries.append(
+            (
+                parsed_date,
+                acct_name,
+                meta["account_type"],
+                meta["asset_class"],
+                elig,
+                bal,
+                now,
+            )
+        )
+    if not entries:
+        return False, "No valid account balances supplied."
+
+    with _connect(mode) as conn:
+        conn.executemany(
+            """
+            INSERT OR REPLACE INTO app_account_snapshots
+            (snapshot_date, account_name, account_type, asset_class, is_house_deposit_eligible, balance_gbp, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            entries,
+        )
+        _bump_unsynced(conn, 1)
+        conn.commit()
+    return True, f"Saved {len(entries)} live account balances for {parsed_date} in SQLite OLTP"
 
 
 def upsert_snapshot_trio(
@@ -582,25 +805,15 @@ def upsert_snapshot_trio(
     t212_cash_isa: float,
     t212_stocks_isa: float,
 ) -> tuple[bool, str]:
-    parsed_date = date.fromisoformat(snapshot_date.strip()).isoformat()
-    now = _utc_now()
-    entries = [
-        (parsed_date, "tembo_lisa", "LISA", 1, round(float(tembo_lisa), 2), now),
-        (parsed_date, "t212_cash_isa", "Cash ISA", 1, round(float(t212_cash_isa), 2), now),
-        (parsed_date, "t212_stocks_isa", "Stocks & Shares ISA", 0, round(float(t212_stocks_isa), 2), now),
-    ]
-    with _connect(mode) as conn:
-        conn.executemany(
-            """
-            INSERT OR REPLACE INTO app_account_snapshots
-            (snapshot_date, account_name, account_type, is_house_deposit_eligible, balance_gbp, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            entries,
-        )
-        _bump_unsynced(conn, 1)
-        conn.commit()
-    return True, f"Saved live balances for {parsed_date} in SQLite OLTP"
+    return upsert_snapshot_balances(
+        mode=mode,
+        snapshot_date=snapshot_date,
+        balances_by_account={
+            "tembo_lisa": tembo_lisa,
+            "t212_cash_isa": t212_cash_isa,
+            "t212_stocks_isa": t212_stocks_isa,
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -770,15 +983,22 @@ def export_oltp_to_dbt_inputs(mode: str) -> None:
         for r in rules:
             writer.writerow({"keyword": r["keyword"], "category": r["category"], "priority": r["priority"]})
 
-    # 2. Export snapshots to data/private/account_snapshots.csv (or seeds in demo mode)
+    # 2. Export snapshots to data/private/account_snapshots.csv (leave Demo seed CSV untouched)
     snapshots = list_snapshots(mode)
-    if snapshots:
-        snap_path = (PRIVATE_DATA_DIR / "account_snapshots.csv") if mode == "private" else (SEEDS_DIR / "account_snapshots.csv")
+    if snapshots and mode == "private":
+        snap_path = PRIVATE_DATA_DIR / "account_snapshots.csv"
         snapshots_sorted = sorted(snapshots, key=lambda s: (s["snapshot_date"], s["account_name"]))
         with snap_path.open("w", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(
                 fh,
-                fieldnames=["snapshot_date", "account_name", "account_type", "is_house_deposit_eligible", "balance_gbp"],
+                fieldnames=[
+                    "snapshot_date",
+                    "account_name",
+                    "account_type",
+                    "asset_class",
+                    "is_house_deposit_eligible",
+                    "balance_gbp",
+                ],
             )
             writer.writeheader()
             for s in snapshots_sorted:
@@ -787,6 +1007,7 @@ def export_oltp_to_dbt_inputs(mode: str) -> None:
                         "snapshot_date": s["snapshot_date"],
                         "account_name": s["account_name"],
                         "account_type": s["account_type"],
+                        "asset_class": s.get("asset_class", "asset"),
                         "is_house_deposit_eligible": "true" if s["is_house_deposit_eligible"] else "false",
                         "balance_gbp": f"{s['balance_gbp']:.2f}",
                     }

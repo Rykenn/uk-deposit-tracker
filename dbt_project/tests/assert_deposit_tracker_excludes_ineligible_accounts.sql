@@ -1,10 +1,11 @@
--- Fails if mrt_house_deposit_tracker includes any ineligible account (e.g., t212_stocks_isa).
+-- Fails if mrt_house_deposit_tracker includes any ineligible account or liability.
 with expected_eligible as (
     select
         snapshot_date,
         cast(round(sum(balance_gbp), 2) as decimal(12, 2)) as expected_deposit_gbp
     from {{ ref('stg_account_snapshots') }}
     where is_house_deposit_eligible = true
+      and asset_class = 'asset'
     group by snapshot_date
 )
 
