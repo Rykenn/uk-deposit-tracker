@@ -1,0 +1,285 @@
+{% set cur_sort = rec_sort | default('estimated_monthly_cost_gbp') %}
+{% set cur_dir = rec_dir | default('desc') %}
+
+<div id="recurring-panel" class="space-y-5">
+  <div class="flex flex-wrap items-end justify-between gap-3 pb-4 border-b border-neutral-200">
+    <div>
+      <h1 class="text-lg font-semibold tracking-tight text-ink">Recurring Bills &amp; Alerts</h1>
+      <p class="text-xs text-neutral-500 mt-0.5">
+        Active subscriptions and fixed bills detected in dbt Gold marts. Stale/ended bills and dismissed items are excluded from projected cost.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-5 text-xs tabular-nums">
+      <div>
+        <div class="text-[11px] text-neutral-400">Committed burn</div>
+        <div class="font-semibold text-ink">{{ recurring_summary.committed_monthly_gbp | gbp(0) }}/mo</div>
+      </div>
+      <div>
+        <div class="text-[11px] text-neutral-400">Est. discretionary income</div>
+        <div class="font-semibold {{ 'text-forest-700' if recurring_summary.discretionary_monthly_gbp >= 0 else 'text-red-700' }}">
+          {{ recurring_summary.discretionary_monthly_gbp | gbp(0) }}/mo
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% if recurring_notice %}
+  <div class="rounded-lg bg-forest-50 border border-forest-100 px-4 py-2 text-xs text-forest-800">
+    {{ recurring_notice }}
+  </div>
+  {% endif %}
+
+  <!-- 4 Summary KPI Cards (Active, non-dismissed bills only) -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+    <div class="bg-white border border-neutral-200 rounded-lg p-4">
+      <div class="text-[11px] text-neutral-500">Committed monthly bills</div>
+      <div class="text-xl font-semibold text-ink mt-1">{{ recurring_summary.committed_monthly_gbp | gbp(2) }}</div>
+      <div class="text-[11px] text-neutral-400 mt-0.5">vs {{ recurring_summary.avg_monthly_income_gbp | gbp(0) }}/mo avg income</div>
+    </div>
+    <div class="bg-white border border-neutral-200 rounded-lg p-4">
+      <div class="text-[11px] text-neutral-500">Annualized total</div>
+      <div class="text-xl font-semibold text-ink mt-1">{{ recurring_summary.annualized_total_gbp | gbp(0) }}</div>
+      <div class="text-[11px] text-neutral-400 mt-0.5">Active recurring bills only</div>
+    </div>
+    <div class="bg-white border border-neutral-200 rounded-lg p-4">
+      <div class="text-[11px] text-neutral-500">Active recurring merchants</div>
+      <div class="text-xl font-semibold text-ink mt-1">{{ recurring_summary.active_count }}</div>
+      <div class="text-[11px] text-neutral-400 mt-0.5">
+        {% if recurring_summary.inactive_count > 0 %}
+        {{ recurring_summary.inactive_count }} ended or dismissed
+        {% else %}
+        Monthly &amp; weekly commitments
+        {% endif %}
+      </div>
+    </div>
+    <div class="bg-white border border-neutral-200 rounded-lg p-4">
+      <div class="text-[11px] text-neutral-500">Price increases flagged</div>
+      <div class="text-xl font-semibold mt-1 {{ 'text-amber-700' if recurring_summary.price_increases_count > 0 else 'text-forest-700' }}">
+        {{ recurring_summary.price_increases_count }}
+      </div>
+      <div class="text-[11px] text-neutral-400 mt-0.5">
+        {{ 'Latest active bill higher than prior' if recurring_summary.price_increases_count > 0 else 'No price creep detected' }}
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Recurring Commitments Table -->
+  <div class="bg-white border border-neutral-200 rounded-lg p-5">
+    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+      <div>
+        <h2 class="text-sm font-semibold text-ink">Active recurring commitments</h2>
+        <p class="text-xs text-neutral-500">Click any column header to sort, click a merchant to inspect transactions, or dismiss cancelled/non-bill items.</p>
+      </div>
+    </div>
+    {% if recurring_bills %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs tabular-nums">
+        <thead class="text-neutral-500 border-b border-neutral-200 select-none">
+          <tr>
+            <th class="py-2 pr-3 font-medium">
+              <button
+                type="button"
+                hx-get="/partials/recurring?sort=merchant_name&dir={{ 'desc' if (cur_sort == 'merchant_name' and cur_dir == 'asc') else 'asc' }}"
+                hx-target="#recurring-panel"
+                hx-swap="outerHTML"
+                class="hover:text-ink transition inline-flex items-center gap-1"
+              >
+                Merchant {% if cur_sort == 'merchant_name' %}{{ '↑' if cur_dir == 'asc' else '↓' }}{% endif %}
+              </button>
+            </th>
+            <th class="py-2 pr-3 font-medium hidden sm:table-cell">Category</th>
+            <th class="py-2 pr-3 font-medium">
+              <button
+                type="button"
+                hx-get="/partials/recurring?sort=cadence&dir={{ 'desc' if (cur_sort == 'cadence' and cur_dir == 'asc') else 'asc' }}"
+                hx-target="#recurring-panel"
+                hx-swap="outerHTML"
+                class="hover:text-ink transition inline-flex items-center gap-1"
+              >
+                Cadence {% if cur_sort == 'cadence' %}{{ '↑' if cur_dir == 'asc' else '↓' }}{% endif %}
+              </button>
+            </th>
+            <th class="py-2 pr-3 font-medium text-right">
+              <button
+                type="button"
+                hx-get="/partials/recurring?sort=estimated_monthly_cost_gbp&dir={{ 'asc' if (cur_sort == 'estimated_monthly_cost_gbp' and cur_dir == 'desc') else 'desc' }}"
+                hx-target="#recurring-panel"
+                hx-swap="outerHTML"
+                class="hover:text-ink transition inline-flex items-center gap-1"
+              >
+                Monthly {% if cur_sort == 'estimated_monthly_cost_gbp' %}{{ '↑' if cur_dir == 'asc' else '↓' }}{% endif %}
+              </button>
+            </th>
+            <th class="py-2 pr-3 font-medium text-right hidden md:table-cell">
+              <button
+                type="button"
+                hx-get="/partials/recurring?sort=estimated_annual_cost_gbp&dir={{ 'asc' if (cur_sort == 'estimated_annual_cost_gbp' and cur_dir == 'desc') else 'desc' }}"
+                hx-target="#recurring-panel"
+                hx-swap="outerHTML"
+                class="hover:text-ink transition inline-flex items-center gap-1"
+              >
+                Annual {% if cur_sort == 'estimated_annual_cost_gbp' %}{{ '↑' if cur_dir == 'asc' else '↓' }}{% endif %}
+              </button>
+            </th>
+            <th class="py-2 pr-3 font-medium text-right whitespace-nowrap">
+              <button
+                type="button"
+                hx-get="/partials/recurring?sort=next_expected_date&dir={{ 'desc' if (cur_sort == 'next_expected_date' and cur_dir == 'asc') else 'asc' }}"
+                hx-target="#recurring-panel"
+                hx-swap="outerHTML"
+                class="hover:text-ink transition inline-flex items-center gap-1"
+              >
+                Next expected {% if cur_sort == 'next_expected_date' %}{{ '↑' if cur_dir == 'asc' else '↓' }}{% endif %}
+              </button>
+            </th>
+            <th class="py-2 text-right font-medium"></th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-neutral-100">
+          {% for bill in recurring_bills %}
+          <tr class="hover:bg-neutral-50 transition">
+            <td class="py-2.5 pr-3">
+              <button
+                type="button"
+                onclick="window.dispatchEvent(new CustomEvent('search-transactions-merchant', { detail: {{ bill.merchant_name | tojson }} }))"
+                class="font-medium text-ink hover:text-forest-700 hover:underline text-left"
+              >{{ bill.merchant_name }}</button>
+              <div class="text-[11px] text-neutral-400">
+                <span class="capitalize">{{ bill.source_system }}</span> · {{ bill.occurrence_count }} charges · last {{ bill.last_seen_date }}
+                {% if bill.has_price_increase %}
+                <span class="ml-1.5 inline-flex items-center rounded bg-amber-50 border border-amber-200 px-1.5 py-0.25 text-[10px] font-medium text-amber-800">
+                  +{{ bill.price_change_gbp | gbp(2) }} price rise
+                </span>
+                {% endif %}
+              </div>
+            </td>
+            <td class="py-2.5 pr-3 text-neutral-600 hidden sm:table-cell">{{ bill.category }}</td>
+            <td class="py-2.5 pr-3 capitalize text-neutral-600">{{ bill.cadence }}</td>
+            <td class="py-2.5 pr-3 text-right font-semibold text-ink whitespace-nowrap">{{ bill.estimated_monthly_cost_gbp | gbp(2) }}</td>
+            <td class="py-2.5 pr-3 text-right text-neutral-600 hidden md:table-cell whitespace-nowrap">{{ bill.estimated_annual_cost_gbp | gbp(0) }}</td>
+            <td class="py-2.5 pr-3 text-right text-neutral-500 whitespace-nowrap">{{ bill.next_expected_date }}</td>
+            <td class="py-2.5 text-right whitespace-nowrap">
+              <form
+                hx-post="/recurring/{{ bill.recurring_bill_id }}/dismiss"
+                hx-target="#recurring-panel"
+                hx-swap="outerHTML"
+                class="inline"
+              >
+                <input type="hidden" name="sort" value="{{ cur_sort }}" />
+                <input type="hidden" name="dir" value="{{ cur_dir }}" />
+                <button
+                  type="submit"
+                  class="rounded border border-neutral-200 hover:border-neutral-400 bg-white px-2 py-0.5 text-[11px] text-neutral-500 hover:text-ink transition"
+                  title="Exclude from projected recurring costs"
+                >
+                  Dismiss
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="py-8 text-center text-xs text-neutral-400">
+      No active recurring bills detected.
+    </div>
+    {% endif %}
+
+    <!-- Ended / Stale & Manually Dismissed Section (Excluded from Projected Cost) -->
+    {% if inactive_recurring_bills %}
+    <details class="mt-4 pt-3 border-t border-neutral-100">
+      <summary class="cursor-pointer text-xs font-medium text-neutral-500 hover:text-ink select-none">
+        Ended or dismissed recurring charges ({{ inactive_recurring_bills | length }}) — excluded from projected totals
+      </summary>
+      <div class="mt-3 overflow-x-auto">
+        <table class="w-full text-left text-xs tabular-nums text-neutral-500">
+          <thead class="text-neutral-400 border-b border-neutral-100">
+            <tr>
+              <th class="py-1.5 pr-3 font-medium">Merchant</th>
+              <th class="py-1.5 pr-3 font-medium">Status</th>
+              <th class="py-1.5 pr-3 font-medium text-right">Last charge</th>
+              <th class="py-1.5 pr-3 font-medium text-right whitespace-nowrap">Last seen</th>
+              <th class="py-1.5 text-right font-medium"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-neutral-100">
+            {% for bill in inactive_recurring_bills %}
+            <tr>
+              <td class="py-2 pr-3">
+                <button
+                  type="button"
+                  onclick="window.dispatchEvent(new CustomEvent('search-transactions-merchant', { detail: {{ bill.merchant_name | tojson }} }))"
+                  class="font-medium text-neutral-600 hover:text-ink hover:underline text-left"
+                >{{ bill.merchant_name }}</button>
+                <span class="text-[11px] text-neutral-400 ml-1 capitalize">({{ bill.source_system }})</span>
+              </td>
+              <td class="py-2 pr-3 whitespace-nowrap">
+                {% if bill.is_dismissed %}
+                <span class="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600">Dismissed</span>
+                {% else %}
+                <span class="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500">Ended · {{ bill.days_since_last_seen }}d ago</span>
+                {% endif %}
+              </td>
+              <td class="py-2 pr-3 text-right whitespace-nowrap">{{ bill.latest_amount_gbp | gbp(2) }}</td>
+              <td class="py-2 pr-3 text-right whitespace-nowrap">{{ bill.last_seen_date }}</td>
+              <td class="py-2 text-right whitespace-nowrap">
+                {% if bill.is_dismissed %}
+                <form
+                  hx-post="/recurring/{{ bill.recurring_bill_id }}/restore"
+                  hx-target="#recurring-panel"
+                  hx-swap="outerHTML"
+                  class="inline"
+                >
+                  <input type="hidden" name="sort" value="{{ cur_sort }}" />
+                  <input type="hidden" name="dir" value="{{ cur_dir }}" />
+                  <button
+                    type="submit"
+                    class="rounded border border-neutral-200 hover:border-ink bg-white px-2 py-0.5 text-[11px] text-neutral-600 hover:text-ink transition"
+                  >
+                    Restore
+                  </button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endif %}
+  </div>
+
+  <!-- All Spending Alerts & Insights -->
+  <div class="bg-white border border-neutral-200 rounded-lg p-5">
+    <div class="mb-3">
+      <h2 class="text-sm font-semibold text-ink">Active spending alerts &amp; insights</h2>
+      <p class="text-xs text-neutral-500">Generated deterministically in SQL from <code>gold.mrt_spending_alerts</code>.</p>
+    </div>
+    {% if spending_alerts %}
+    <div class="divide-y divide-neutral-100">
+      {% for alert in spending_alerts %}
+      <div class="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-start gap-2.5 min-w-0">
+          <span
+            class="mt-1 inline-block w-2 h-2 rounded-full shrink-0 {{ 'bg-red-600' if alert.severity == 'high' else ('bg-amber-600' if alert.severity == 'warning' else 'bg-forest-700') }}"
+          ></span>
+          <div>
+            <div class="font-medium text-ink">{{ alert.title }}</div>
+            <div class="text-neutral-500 mt-0.5">{{ alert.detail }}</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 text-[11px] tabular-nums">
+          <span class="rounded bg-neutral-100 px-2 py-0.5 text-neutral-600">{{ alert.alert_type | replace('_', ' ') }}</span>
+          <span class="text-neutral-400">{{ alert.reference_date }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="py-6 text-center text-xs text-neutral-400">No spending alerts flagged.</div>
+    {% endif %}
+  </div>
+</div>

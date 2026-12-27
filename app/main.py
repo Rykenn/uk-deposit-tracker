@@ -139,6 +139,73 @@ def partial_budget(
     return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
 
 
+def _sort_recurring_bills(bills: list[dict], sort_key: str, sort_dir: str) -> list[dict]:
+    valid_keys = {
+        "merchant_name": lambda r: str(r.get("merchant_name") or "").lower(),
+        "cadence": lambda r: str(r.get("cadence") or "").lower(),
+        "estimated_monthly_cost_gbp": lambda r: float(r.get("estimated_monthly_cost_gbp") or 0.0),
+        "estimated_annual_cost_gbp": lambda r: float(r.get("estimated_annual_cost_gbp") or 0.0),
+        "next_expected_date": lambda r: str(r.get("next_expected_date") or ""),
+    }
+    key_fn = valid_keys.get(sort_key, valid_keys["estimated_monthly_cost_gbp"])
+    return sorted(bills, key=key_fn, reverse=(sort_dir != "asc"))
+
+
+@app.get("/partials/recurring", response_class=HTMLResponse)
+def partial_recurring(
+    request: Request,
+    sort: str = "estimated_monthly_cost_gbp",
+    dir: str = "desc",
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    ctx = services.get_dashboard_data(mode)
+    ctx["recurring_bills"] = _sort_recurring_bills(ctx["recurring_bills"], sort, dir)
+    ctx["rec_sort"] = sort
+    ctx["rec_dir"] = "asc" if dir == "asc" else "desc"
+    ctx["recurring_notice"] = None
+    ctx["request"] = request
+    return templates.TemplateResponse(request=request, name="partials/recurring_panel.html", context=ctx)
+
+
+@app.post("/recurring/{bill_id}/dismiss", response_class=HTMLResponse)
+def dismiss_recurring_route(
+    request: Request,
+    bill_id: str,
+    sort: str = Form("estimated_monthly_cost_gbp"),
+    dir: str = Form("desc"),
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.dismiss_recurring_bill(mode, bill_id)
+    ctx = services.get_dashboard_data(mode)
+    ctx["recurring_bills"] = _sort_recurring_bills(ctx["recurring_bills"], sort, dir)
+    ctx["rec_sort"] = sort
+    ctx["rec_dir"] = "asc" if dir == "asc" else "desc"
+    ctx["recurring_notice"] = res.title
+    ctx["request"] = request
+    return templates.TemplateResponse(request=request, name="partials/recurring_panel.html", context=ctx)
+
+
+@app.post("/recurring/{bill_id}/restore", response_class=HTMLResponse)
+def restore_recurring_route(
+    request: Request,
+    bill_id: str,
+    sort: str = Form("estimated_monthly_cost_gbp"),
+    dir: str = Form("desc"),
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.restore_recurring_bill(mode, bill_id)
+    ctx = services.get_dashboard_data(mode)
+    ctx["recurring_bills"] = _sort_recurring_bills(ctx["recurring_bills"], sort, dir)
+    ctx["rec_sort"] = sort
+    ctx["rec_dir"] = "asc" if dir == "asc" else "desc"
+    ctx["recurring_notice"] = res.title
+    ctx["request"] = request
+    return templates.TemplateResponse(request=request, name="partials/recurring_panel.html", context=ctx)
+
+
 # ---------------------------------------------------------------------------
 # Searchable Transactions Ledger & Per-Transaction Overrides (Spec 02)
 # ---------------------------------------------------------------------------

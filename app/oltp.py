@@ -187,6 +187,11 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS app_recurring_dismissals (
+            recurring_bill_id TEXT PRIMARY KEY,
+            dismissed_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS app_meta (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -710,6 +715,40 @@ def delete_tx_override(mode: str, transaction_id: str) -> tuple[bool, str]:
         conn.execute("DELETE FROM app_tx_overrides WHERE transaction_id = ?", (tx_id,))
         conn.commit()
     return True, "Reset transaction to rule-based classification."
+
+
+# ---------------------------------------------------------------------------
+# Recurring Bill Dismissals CRUD (Instant OLTP write)
+# ---------------------------------------------------------------------------
+
+
+def list_dismissed_recurring_ids(mode: str) -> set[str]:
+    with _connect(mode) as conn:
+        rows = conn.execute("SELECT recurring_bill_id FROM app_recurring_dismissals").fetchall()
+        return {str(r["recurring_bill_id"]) for r in rows}
+
+
+def dismiss_recurring_bill(mode: str, recurring_bill_id: str) -> tuple[bool, str]:
+    bill_id = (recurring_bill_id or "").strip()
+    if not bill_id:
+        return False, "Missing recurring_bill_id."
+    with _connect(mode) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO app_recurring_dismissals (recurring_bill_id, dismissed_at) VALUES (?, ?)",
+            (bill_id, _utc_now()),
+        )
+        conn.commit()
+    return True, "Excluded from active recurring commitments."
+
+
+def restore_recurring_bill(mode: str, recurring_bill_id: str) -> tuple[bool, str]:
+    bill_id = (recurring_bill_id or "").strip()
+    if not bill_id:
+        return False, "Missing recurring_bill_id."
+    with _connect(mode) as conn:
+        conn.execute("DELETE FROM app_recurring_dismissals WHERE recurring_bill_id = ?", (bill_id,))
+        conn.commit()
+    return True, "Restored to active recurring commitments."
 
 
 # ---------------------------------------------------------------------------
