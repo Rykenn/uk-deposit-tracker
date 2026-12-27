@@ -1039,15 +1039,37 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
     ytd_net = round(sum(float(r.get("net_cashflow_gbp") or 0) for r in cashflow_rows), 2)
     ytd_savings_rate = round((ytd_net / ytd_income) * 100.0, 1) if ytd_income > 0 else 0.0
 
-    # Spec 04: Recurring bills summary (Committed Monthly Burn vs Truly Discretionary Income)
+    # Spec 04: Split recurring bills into Active (included in projected burn) vs Ended/Dismissed
+    dismissed_recurring_ids = oltp.list_dismissed_recurring_ids(mode)
+    active_recurring_bills: list[dict[str, Any]] = []
+    inactive_recurring_bills: list[dict[str, Any]] = []
+    for bill in recurring_bills:
+        bill_id = str(bill.get("recurring_bill_id") or "")
+        is_dismissed = bill_id in dismissed_recurring_ids
+        is_active = bool(bill.get("is_active", True))
+        enriched = {
+            **bill,
+            "is_dismissed": is_dismissed,
+            "is_active": is_active,
+            "status_label": "Dismissed" if is_dismissed else ("Active" if is_active else "Ended"),
+        }
+        if is_active and not is_dismissed:
+            active_recurring_bills.append(enriched)
+        else:
+            inactive_recurring_bills.append(enriched)
+
+    dismissed_creep_ids = {f"creep_{bid}" for bid in dismissed_recurring_ids}
+    filtered_alerts = [a for a in spending_alerts if str(a.get("alert_id") or "") not in dismissed_creep_ids]
+
     avg_monthly_income = round(ytd_income / max(1, len(cashflow_rows)), 2)
-    committed_monthly = round(sum(float(r.get("estimated_monthly_cost_gbp") or 0.0) for r in recurring_bills), 2)
-    annualized_recurring = round(sum(float(r.get("estimated_annual_cost_gbp") or 0.0) for r in recurring_bills), 2)
-    price_increases_count = sum(1 for r in recurring_bills if bool(r.get("has_price_increase")))
+    committed_monthly = round(sum(float(r.get("estimated_monthly_cost_gbp") or 0.0) for r in active_recurring_bills), 2)
+    annualized_recurring = round(sum(float(r.get("estimated_annual_cost_gbp") or 0.0) for r in active_recurring_bills), 2)
+    price_increases_count = sum(1 for r in active_recurring_bills if bool(r.get("has_price_increase")))
     recurring_summary = {
         "committed_monthly_gbp": committed_monthly,
         "annualized_total_gbp": annualized_recurring,
-        "active_count": len(recurring_bills),
+        "active_count": len(active_recurring_bills),
+        "inactive_count": len(inactive_recurring_bills),
         "price_increases_count": price_increases_count,
         "avg_monthly_income_gbp": avg_monthly_income,
         "discretionary_monthly_gbp": round(avg_monthly_income - committed_monthly, 2),
@@ -1137,9 +1159,10 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
         "budget_rows": budget_rows,
         "budget_totals": budget_totals,
         "budget_pacing": budget_pacing,
-        "recurring_bills": recurring_bills,
+        "recurring_bills": active_recurring_bills,
+        "inactive_recurring_bills": inactive_recurring_bills,
         "recurring_summary": recurring_summary,
-        "spending_alerts": spending_alerts,
+        "spending_alerts": filtered_alerts,
         "uncategorised_merchants": uncategorised_merchants,
         "recent_transactions": recent_transactions,
         "snapshots": snapshots_raw[:30],
@@ -1380,6 +1403,16 @@ def save_transaction_override(
 def clear_transaction_override(mode: str, transaction_id: str) -> ActionResult:
     ok, msg = oltp.delete_tx_override(mode=mode, transaction_id=transaction_id)
     return ActionResult(ok=ok, title=msg if ok else "Could not clear override", detail="" if ok else msg)
+
+
+def dismiss_recurring_bill(mode: str, recurring_bill_id: str) -> ActionResult:
+    ok, msg = oltp.dismiss_recurring_bill(mode=mode, recurring_bill_id=recurring_bill_id)
+    return ActionResult(ok=ok, title=msg)
+
+
+def restore_recurring_bill(mode: str, recurring_bill_id: str) -> ActionResult:
+    ok, msg = oltp.restore_recurring_bill(mode=mode, recurring_bill_id=recurring_bill_id)
+    return ActionResult(ok=ok, title=msg)
 
 
 # ---------------------------------------------------------------------------

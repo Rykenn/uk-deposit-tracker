@@ -131,6 +131,7 @@ price_creep_alerts as (
         last_seen_date as reference_date
     from {{ ref('mrt_recurring_bills') }}
     where has_price_increase = true
+      and is_active = true
 ),
 
 -- 4. UK Tax Year (5 April) ISA & LISA Allowance Countdown

@@ -12,6 +12,11 @@ with expenses as (
       and trim(coalesce(merchant_name, '')) != ''
 ),
 
+dataset_bounds as (
+    select max(transaction_date) as latest_tx_date
+    from expenses
+),
+
 ordered as (
     select
         *,
@@ -81,27 +86,33 @@ classified as (
 
 filtered as (
     select
-        recurring_bill_id,
-        merchant_name,
-        source_system,
-        category,
-        cadence,
-        occurrence_count,
-        first_seen_date,
-        last_seen_date,
+        c.recurring_bill_id,
+        c.merchant_name,
+        c.source_system,
+        c.category,
+        c.cadence,
+        c.occurrence_count,
+        c.first_seen_date,
+        c.last_seen_date,
         case
-            when cadence = 'monthly' then cast(last_seen_date + interval 1 month as date)
-            when cadence = 'weekly' then cast(last_seen_date + interval 7 day as date)
+            when c.cadence = 'monthly' then cast(c.last_seen_date + interval 1 month as date)
+            when c.cadence = 'weekly' then cast(c.last_seen_date + interval 7 day as date)
         end as next_expected_date,
-        latest_amount_gbp,
-        avg_amount_gbp,
-        min_amount_gbp,
-        max_amount_gbp,
+        datediff('day', c.last_seen_date, b.latest_tx_date) as days_since_last_seen,
+        case
+            when c.cadence = 'monthly' then datediff('day', c.last_seen_date, b.latest_tx_date) <= 45
+            when c.cadence = 'weekly' then datediff('day', c.last_seen_date, b.latest_tx_date) <= 21
+            else false
+        end as is_active,
+        c.latest_amount_gbp,
+        c.avg_amount_gbp,
+        c.min_amount_gbp,
+        c.max_amount_gbp,
         cast(
             round(
                 case
-                    when cadence = 'monthly' then latest_amount_gbp
-                    when cadence = 'weekly' then latest_amount_gbp * 52.0 / 12.0
+                    when c.cadence = 'monthly' then c.latest_amount_gbp
+                    when c.cadence = 'weekly' then c.latest_amount_gbp * 52.0 / 12.0
                 end,
                 2
             ) as decimal(12, 2)
@@ -109,30 +120,31 @@ filtered as (
         cast(
             round(
                 case
-                    when cadence = 'monthly' then latest_amount_gbp * 12.0
-                    when cadence = 'weekly' then latest_amount_gbp * 52.0
+                    when c.cadence = 'monthly' then c.latest_amount_gbp * 12.0
+                    when c.cadence = 'weekly' then c.latest_amount_gbp * 52.0
                 end,
                 2
             ) as decimal(12, 2)
         ) as estimated_annual_cost_gbp,
         cast(
-            round(coalesce(latest_amount_gbp - previous_amount_gbp, 0.0), 2)
+            round(coalesce(c.latest_amount_gbp - c.previous_amount_gbp, 0.0), 2)
             as decimal(12, 2)
         ) as price_change_gbp,
         (
-            previous_amount_gbp is not null
-            and (latest_amount_gbp - previous_amount_gbp) >= 0.50
-            and (latest_amount_gbp - previous_amount_gbp) <= (previous_amount_gbp * 0.50)
+            c.previous_amount_gbp is not null
+            and (c.latest_amount_gbp - c.previous_amount_gbp) >= 0.50
+            and (c.latest_amount_gbp - c.previous_amount_gbp) <= (c.previous_amount_gbp * 0.50)
         ) as has_price_increase
-    from classified
-    where cadence is not null
-      and latest_amount_gbp > 0
+    from classified as c
+    cross join dataset_bounds as b
+    where c.cadence is not null
+      and c.latest_amount_gbp > 0
       and (
-          category in ('housing_bills', 'subscriptions', 'track/gym')
-          or (amount_stddev_gbp / nullif(avg_amount_gbp, 0)) <= 0.25
+          c.category in ('housing_bills', 'subscriptions', 'track/gym')
+          or (c.amount_stddev_gbp / nullif(c.avg_amount_gbp, 0)) <= 0.25
       )
 )
 
 select *
 from filtered
-order by estimated_monthly_cost_gbp desc, merchant_name asc
+order by is_active desc, estimated_monthly_cost_gbp desc, merchant_name asc

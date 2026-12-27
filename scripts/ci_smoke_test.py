@@ -207,6 +207,22 @@ def verify_oltp_and_hybrid_overlay() -> None:
         )
     assert data["recurring_summary"]["committed_monthly_gbp"] > 0
     assert data["recurring_summary"]["annualized_total_gbp"] >= data["recurring_summary"]["committed_monthly_gbp"]
+    # Every active recurring bill must be active and not dismissed
+    assert all(b["is_active"] and not b["is_dismissed"] for b in data["recurring_bills"])
+    # Verify dismissing a recurring bill removes it from committed burn and restoring brings it back
+    sample_bill = data["recurring_bills"][0]
+    before_burn = float(data["recurring_summary"]["committed_monthly_gbp"])
+    bill_cost = float(sample_bill["estimated_monthly_cost_gbp"])
+    dis_res = services.dismiss_recurring_bill("demo", sample_bill["recurring_bill_id"])
+    assert dis_res.ok, dis_res
+    after_dis = services.get_dashboard_data("demo")
+    assert abs((before_burn - float(after_dis["recurring_summary"]["committed_monthly_gbp"])) - bill_cost) < 0.02
+    assert any(b["recurring_bill_id"] == sample_bill["recurring_bill_id"] and b["is_dismissed"] for b in after_dis["inactive_recurring_bills"])
+    rst_res = services.restore_recurring_bill("demo", sample_bill["recurring_bill_id"])
+    assert rst_res.ok, rst_res
+    after_rst = services.get_dashboard_data("demo")
+    assert abs(float(after_rst["recurring_summary"]["committed_monthly_gbp"]) - before_burn) < 0.02
+
     alert_types = {a["alert_type"] for a in data["spending_alerts"]}
     assert "isa_tax_year_countdown" in alert_types, f"Expected isa_tax_year_countdown in {alert_types}"
 
@@ -236,7 +252,7 @@ def verify_http_endpoints(port: int = 8771) -> None:
                 time.sleep(0.25)
         assert ready, "Uvicorn server did not become ready in time"
 
-        for route in ("/", "/partials/kpis", "/partials/goals", "/partials/sync-badge", "/partials/budget", "/partials/transactions"):
+        for route in ("/", "/partials/kpis", "/partials/goals", "/partials/sync-badge", "/partials/budget", "/partials/recurring", "/partials/transactions"):
             req = urllib.request.Request(f"http://127.0.0.1:{port}{route}", headers={"Cookie": "data_mode=demo"})
             with urllib.request.urlopen(req, timeout=5) as r:
                 body = r.read().decode("utf-8")
@@ -322,6 +338,38 @@ def verify_http_endpoints(port: int = 8771) -> None:
             assert "Carry-in" in saved_body
             assert "Reserve left" in saved_body
         print("[OK] POST /budgets/save (rollover + month preserved) -> 200")
+
+        # Verify Spec 04 recurring sort, dismiss, and restore HTTP endpoints
+        rec_sort_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/partials/recurring?sort=merchant_name&dir=asc",
+            headers={"Cookie": "data_mode=demo"},
+        )
+        with urllib.request.urlopen(rec_sort_req, timeout=5) as r:
+            assert r.status == 200
+            assert 'id="recurring-panel"' in r.read().decode("utf-8")
+        print("[OK] GET /partials/recurring?sort=merchant_name&dir=asc -> 200")
+
+        sample_bill_id = services.get_dashboard_data("demo")["recurring_bills"][0]["recurring_bill_id"]
+        dis_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/recurring/{sample_bill_id}/dismiss",
+            data=urllib.parse.urlencode({"sort": "estimated_monthly_cost_gbp", "dir": "desc"}).encode("utf-8"),
+            headers={"Cookie": "data_mode=demo", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(dis_req, timeout=5) as r:
+            assert r.status == 200
+            assert "Restore" in r.read().decode("utf-8")
+        print(f"[OK] POST /recurring/{sample_bill_id}/dismiss -> 200")
+
+        rst_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/recurring/{sample_bill_id}/restore",
+            data=urllib.parse.urlencode({"sort": "estimated_monthly_cost_gbp", "dir": "desc"}).encode("utf-8"),
+            headers={"Cookie": "data_mode=demo", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(rst_req, timeout=5) as r:
+            assert r.status == 200
+        print(f"[OK] POST /recurring/{sample_bill_id}/restore -> 200")
 
         req_fc = urllib.request.Request(
             f"http://127.0.0.1:{port}/api/forecast?starting_balance=25000&monthly_contribution=1000&horizon_months=36&annual_aer_pct=4.5&include_lisa_bonus=true",
