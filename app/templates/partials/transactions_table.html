@@ -1,0 +1,106 @@
+<div id="transactions-table" class="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+  <div class="px-5 py-3 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+    <div class="text-neutral-500">
+      Showing <strong class="font-semibold text-ink">{{ tx_ledger.shown_count }}</strong> of
+      <strong class="font-semibold text-ink">{{ tx_ledger.total_count }}</strong> transactions
+    </div>
+    <div class="flex items-center gap-4">
+      {% if tx_ledger.inflow_gbp > 0 %}
+      <span>
+        <span class="text-neutral-400">In</span>
+        <strong class="ml-1 font-semibold text-forest-700">{{ tx_ledger.inflow_gbp | gbp(2) }}</strong>
+      </span>
+      {% endif %}
+      <span>
+        <span class="text-neutral-400">Active spend</span>
+        <strong class="ml-1 font-semibold text-ink">{{ tx_ledger.active_outflow_gbp | gbp(2) }}</strong>
+      </span>
+    </div>
+  </div>
+
+  {% if tx_ledger["items"] %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs tabular-nums">
+      <thead class="text-neutral-500 border-b border-neutral-200 bg-neutral-50/60">
+        <tr>
+          <th class="py-2.5 pl-5 pr-2 sm:pr-3 font-medium whitespace-nowrap">Date</th>
+          <th class="py-2.5 pr-3 font-medium hidden sm:table-cell">Account</th>
+          <th class="py-2.5 pr-2 sm:pr-3 font-medium">Merchant</th>
+          <th class="py-2.5 pr-3 font-medium hidden sm:table-cell">Category</th>
+          <th class="py-2.5 pl-2 pr-5 text-right font-medium whitespace-nowrap">Amount</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-neutral-100">
+        {% for tx in tx_ledger["items"] %}
+        <tr
+          hx-get="/partials/transactions/{{ tx.transaction_id }}"
+          hx-target="#tx-drawer-body"
+          hx-swap="innerHTML"
+          @click="openTxDrawer()"
+          class="cursor-pointer transition {{ 'bg-neutral-50/70 text-neutral-400 hover:bg-neutral-100/70' if tx.exclude_from_budget else 'hover:bg-neutral-50' }}"
+        >
+          <td class="py-2.5 pl-5 pr-2 sm:pr-3 text-neutral-500 whitespace-nowrap align-top">
+            {{ tx.transaction_date }}
+          </td>
+          <td class="py-2.5 pr-3 text-neutral-500 capitalize hidden sm:table-cell align-top">
+            {{ tx.source_system }}
+          </td>
+          <td class="py-2.5 pr-2 sm:pr-3 align-top">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-medium {{ 'text-neutral-500 line-through' if tx.exclude_from_budget else 'text-ink' }} truncate max-w-[160px] sm:max-w-[320px]" title="{{ tx.merchant_name }}">
+                {{ tx.merchant_name }}
+              </span>
+              {% if tx.exclude_from_budget %}
+              <span class="inline-flex items-center rounded bg-neutral-200/80 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600">Excluded</span>
+              {% elif tx.category_override %}
+              <span class="inline-flex items-center rounded bg-forest-50 border border-forest-100 px-1.5 py-0.5 text-[10px] font-medium text-forest-700">Override</span>
+              {% endif %}
+            </div>
+            {% if tx.note or tx.tag_list %}
+            <div class="mt-0.5 flex items-center gap-1.5 flex-wrap text-[11px] text-neutral-400">
+              {% if tx.note %}
+              <span class="truncate max-w-[220px]" title="{{ tx.note }}">{{ tx.note }}</span>
+              {% endif %}
+              {% for tag in tx.tag_list %}
+              <span class="rounded bg-neutral-100 px-1.5 py-0.25 text-[10px] text-neutral-500">#{{ tag }}</span>
+              {% endfor %}
+            </div>
+            {% endif %}
+            <div class="sm:hidden mt-0.5 text-[11px] {{ 'text-amber-700' if tx.category == 'uncategorised' else 'text-neutral-400' }}">
+              {{ tx.category }} · {{ tx.source_system }}
+            </div>
+          </td>
+          <td class="py-2.5 pr-3 hidden sm:table-cell whitespace-nowrap align-top">
+            <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">
+              {{ tx.category }}
+            </span>
+          </td>
+          <td class="py-2.5 pl-2 pr-5 text-right font-medium whitespace-nowrap align-top {{ 'text-neutral-400 line-through' if tx.exclude_from_budget else ('text-forest-700' if tx.amount_gbp >= 0 else 'text-ink') }}">
+            {{ tx.amount_gbp | gbp(2) }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if tx_ledger.has_more %}
+  <div class="px-5 py-3 border-t border-neutral-100 flex items-center justify-center bg-neutral-50/40">
+    <button
+      type="button"
+      hx-get="/partials/transactions?limit={{ tx_ledger.limit + 50 }}"
+      hx-include="#tx-filter-form"
+      hx-target="#transactions-table"
+      hx-swap="outerHTML"
+      class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink text-xs font-medium px-4 py-1.5 transition"
+    >
+      Load more ({{ tx_ledger.total_count - tx_ledger.shown_count }} remaining)
+    </button>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="px-5 py-10 text-center text-xs text-neutral-500">
+    No transactions match the current search or filters.
+  </div>
+  {% endif %}
+</div>

@@ -72,9 +72,9 @@ Mint's daily workhorse screen is a fast, searchable transaction ledger where you
 
 ## 4. Acceptance Criteria & Test Plan
 
-- [ ] Search and filter combinations return accurate rows from `v_live_transactions` in `<100ms`.
-- [ ] Overriding a single transaction's category overrides *only* that `transaction_id` without altering other transactions from the same merchant.
-- [ ] Marking a transaction `exclude_from_budget = true` removes its amount from Budgeting actuals while keeping it inspectable in the ledger.
-- [ ] All overrides persist across `uvicorn` restarts in git-ignored `data/private/app_oltp.db`.
-- [ ] Add assertions to `scripts/ci_smoke_test.py` testing `GET /partials/transactions`, single-tx override CRUD, and budget exclusion math.
-- [ ] `dbt run` + `dbt test` pass cleanly on both Demo and Private modes.
+- [x] Search and filter combinations return accurate rows from `v_live_transactions` in `<100ms`.
+- [x] Overriding a single transaction's category overrides *only* that `transaction_id` without altering other transactions from the same merchant.
+- [x] Marking a transaction `exclude_from_budget = true` removes its amount from Budgeting actuals while keeping it inspectable in the ledger.
+- [x] All overrides persist across `uvicorn` restarts in git-ignored `data/private/app_oltp.db`.
+- [x] Add assertions to `scripts/ci_smoke_test.py` testing `GET /partials/transactions`, single-tx override CRUD, and budget exclusion math.
+- [x] `dbt run` + `dbt test` pass cleanly on both Demo and Private modes.

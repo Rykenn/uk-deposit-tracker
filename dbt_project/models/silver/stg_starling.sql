@@ -33,6 +33,7 @@ cleaned as (
         ) as amount_gbp,
         upper(trim(coalesce(currency, 'GBP'))) as currency,
         upper(trim(coalesce(spending_category, 'UNCATEGORISED'))) as source_category,
+        '' as merchant_details,
         upper(trim(coalesce(status, 'SETTLED'))) as status
     from source_data
     where upper(trim(coalesce(status, 'SETTLED'))) = 'SETTLED'
