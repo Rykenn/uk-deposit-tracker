@@ -1,6 +1,6 @@
 <div
   id="budget-panel"
-  hx-get="/partials/budget"
+  hx-get="/partials/budget{% if budget_pacing.selected_month %}?month={{ budget_pacing.selected_month }}{% endif %}"
   hx-trigger="refreshBudget from:body"
   hx-swap="outerHTML"
   class="space-y-5"
@@ -11,66 +11,199 @@
   </div>
   {% endif %}
 
+  <!-- Spec 03: Month Navigator + Monthly Pacing & Safe-to-Spend Strip -->
+  <div class="bg-white border border-neutral-200 rounded-lg p-5 space-y-3.5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <!-- Month Navigator -->
+      <div class="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-50 p-1">
+        <button
+          type="button"
+          {% if budget_pacing.prev_month %}
+          hx-get="/partials/budget?month={{ budget_pacing.prev_month }}"
+          hx-target="#budget-panel"
+          hx-swap="outerHTML"
+          class="px-2.5 py-1 rounded text-xs font-medium text-neutral-700 hover:bg-white hover:text-ink transition"
+          {% else %}
+          disabled
+          class="px-2.5 py-1 rounded text-xs font-medium text-neutral-300 cursor-not-allowed"
+          {% endif %}
+        >
+          &lt; Prev
+        </button>
+        <span class="px-2.5 py-1 text-xs font-semibold text-ink tabular-nums min-w-[118px] text-center">
+          {{ budget_pacing.selected_month_label }}
+        </span>
+        <button
+          type="button"
+          {% if budget_pacing.next_month %}
+          hx-get="/partials/budget?month={{ budget_pacing.next_month }}"
+          hx-target="#budget-panel"
+          hx-swap="outerHTML"
+          class="px-2.5 py-1 rounded text-xs font-medium text-neutral-700 hover:bg-white hover:text-ink transition"
+          {% else %}
+          disabled
+          class="px-2.5 py-1 rounded text-xs font-medium text-neutral-300 cursor-not-allowed"
+          {% endif %}
+        >
+          Next &gt;
+        </button>
+      </div>
+
+      <!-- Summary Numbers & Pacing Status -->
+      <div class="flex flex-wrap items-center gap-5 text-xs tabular-nums">
+        <div>
+          <div class="text-[11px] text-neutral-400">Total budget</div>
+          <div class="font-semibold text-ink">{{ budget_pacing.total_budget_gbp | gbp(0) }}</div>
+        </div>
+        <div>
+          <div class="text-[11px] text-neutral-400">Spent</div>
+          <div class="font-semibold text-ink">{{ budget_pacing.total_spent_gbp | gbp(0) }}</div>
+        </div>
+        <div>
+          <div class="text-[11px] text-neutral-400">
+            {{ 'Safe to spend' if budget_pacing.safe_to_spend_gbp >= 0 else 'Over budget' }}
+          </div>
+          <div class="font-semibold {{ 'text-forest-700' if budget_pacing.safe_to_spend_gbp >= 0 else 'text-red-700' }}">
+            {{ (budget_pacing.safe_to_spend_gbp if budget_pacing.safe_to_spend_gbp >= 0 else budget_pacing.safe_to_spend_gbp * -1) | gbp(0) }}
+          </div>
+        </div>
+        <span
+          class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium border {{ 'bg-forest-50 text-forest-800 border-forest-100' if budget_pacing.pacing_tone == 'good' else ('bg-amber-50 text-amber-800 border-amber-200' if budget_pacing.pacing_tone == 'warn' else 'bg-red-50 text-red-700 border-red-200') }}"
+        >
+          {{ budget_pacing.pacing_status }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Pacing Progress Bar with Calendar Pace Tick -->
+    <div class="space-y-1.5">
+      <div class="relative h-2 w-full rounded-full bg-neutral-100">
+        <div
+          class="h-full rounded-full transition-all {{ 'bg-red-600' if budget_pacing.pacing_tone == 'danger' else ('bg-amber-600' if budget_pacing.pacing_tone == 'warn' else 'bg-forest-700') }}"
+          style="width: {{ [budget_pacing.pct_spent, 100] | min }}%"
+        ></div>
+        {% if budget_pacing.is_current_month %}
+        <div
+          class="absolute -top-1 h-4 w-0.5 bg-ink rounded-full"
+          style="left: {{ [budget_pacing.calendar_pace_pct, 100] | min }}%"
+          title="Calendar pace: Day {{ budget_pacing.day_of_month }} of {{ budget_pacing.days_in_month }} ({{ budget_pacing.calendar_pace_pct }}%)"
+        ></div>
+        {% endif %}
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 tabular-nums">
+        <span>
+          {% if budget_pacing.is_current_month %}
+          Day {{ budget_pacing.day_of_month }} of {{ budget_pacing.days_in_month }} ({{ budget_pacing.calendar_pace_pct }}% through month)
+          {% else %}
+          Completed month · Final variance:
+          <strong class="{{ 'text-forest-700' if budget_pacing.safe_to_spend_gbp >= 0 else 'text-red-700' }}">
+            {{ '+' if budget_pacing.safe_to_spend_gbp >= 0 else '' }}{{ budget_pacing.safe_to_spend_gbp | gbp(0) }}
+          </strong>
+          {% endif %}
+        </span>
+        <span>
+          {{ budget_pacing.pct_spent }}% of monthly budget used
+          {% if budget_pacing.rollover_count > 0 %}
+          · {{ budget_pacing.rollover_count }} rollover {{ 'fund' if budget_pacing.rollover_count == 1 else 'funds' }} (net {{ '+' if budget_pacing.rollover_reserve_total_gbp >= 0 else '' }}{{ budget_pacing.rollover_reserve_total_gbp | gbp(0) }})
+          {% endif %}
+        </span>
+      </div>
+    </div>
+  </div>
+
   <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
     <!-- Monthly Category Budgets + Create Category -->
     <div class="bg-white border border-neutral-200 rounded-lg p-5 space-y-5">
       <div class="flex items-baseline justify-between gap-4 pb-3 border-b border-neutral-100">
         <div>
-          <h3 class="text-sm font-semibold text-ink">Monthly category budgets</h3>
-          <p class="text-xs text-neutral-500 mt-0.5">Recent 3-month average active spend vs. your monthly target.</p>
+          <h3 class="text-sm font-semibold text-ink">Category budgets · {{ budget_pacing.selected_month_label }}</h3>
+          <p class="text-xs text-neutral-500 mt-0.5">Toggle <strong>Rollover</strong> for sinking funds (car insurance, MOT, holidays).</p>
         </div>
         <div class="text-right tabular-nums text-xs shrink-0 whitespace-nowrap">
-          <div class="text-neutral-400">3m avg / budget</div>
-          <div class="font-semibold {{ 'text-forest-700' if budget_totals.variance >= 0 else 'text-red-700' }}">
-            {{ budget_totals.avg_3m | gbp(0) }} / {{ budget_totals.budget | gbp(0) }}
+          <div class="text-neutral-400">Spent / budget</div>
+          <div class="font-semibold {{ 'text-forest-700' if budget_pacing.safe_to_spend_gbp >= 0 else 'text-red-700' }}">
+            {{ budget_pacing.total_spent_gbp | gbp(0) }} / {{ budget_pacing.total_budget_gbp | gbp(0) }}
           </div>
         </div>
       </div>
 
       <form hx-post="/budgets/save" hx-target="#budget-panel" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="space-y-3.5">
+        <input type="hidden" name="month" value="{{ budget_pacing.selected_month }}" />
         {% for row in budget_rows %}
         <div>
           <div class="flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
-                  onclick="window.dispatchEvent(new CustomEvent('filter-transactions-category', { detail: '{{ row.key }}' }))"
+                  onclick="window.dispatchEvent(new CustomEvent('filter-transactions-category', { detail: { category: '{{ row.key }}', month: '{{ budget_pacing.selected_month }}' } }))"
                   class="text-sm font-medium text-ink hover:text-forest-700 hover:underline text-left transition"
-                  title="View {{ row.label }} transactions"
+                  title="View {{ row.label }} transactions in {{ budget_pacing.selected_month_label }}"
                 >{{ row.label }}</button>
+                {% if row.is_rollover %}
+                <span class="rounded bg-forest-50 border border-forest-100 px-1.5 py-0.5 text-[10px] font-medium text-forest-800">Rollover</span>
+                {% endif %}
                 {% if not row.builtin %}
                 <span class="text-[10px] text-neutral-400 font-mono">{{ row.key }}</span>
                 {% endif %}
               </div>
+              {% if row.is_rollover %}
               <div class="text-xs text-neutral-500 tabular-nums">
-                3m avg {{ row.avg_3m_gbp | gbp(0) }} · Last mo {{ row.latest_month_gbp | gbp(0) }} · YTD {{ row.ytd_gbp | gbp(0) }}
+                Carry-in {{ '+' if row.carry_in_gbp >= 0 else '' }}{{ row.carry_in_gbp | gbp(0) }} · Available {{ row.available_gbp | gbp(0) }} · Reserve left {{ row.remaining_gbp | gbp(0) }}
               </div>
+              {% else %}
+              <div class="text-xs text-neutral-500 tabular-nums">
+                Spent {{ row.spent_gbp | gbp(0) }} · 3m avg {{ row.avg_3m_gbp | gbp(0) }} · YTD {{ row.ytd_gbp | gbp(0) }}
+              </div>
+              {% endif %}
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <span class="text-xs text-neutral-400">£</span>
-              <input
-                type="number"
-                name="budget_{{ row.key }}"
-                value="{{ '%.0f' | format(row.budget_gbp) }}"
-                min="0"
-                step="10"
-                class="w-20 rounded-md bg-white border border-neutral-300 px-2 py-1 text-sm text-right text-ink tabular-nums focus:border-ink focus:outline-none"
-              />
+            <div class="flex items-center gap-2.5 shrink-0">
+              <label
+                class="inline-flex items-center gap-1 text-[11px] text-neutral-500 hover:text-ink cursor-pointer select-none"
+                title="Carry unspent budget forward month-to-month as a sinking fund"
+              >
+                <input
+                  type="checkbox"
+                  name="rollover_{{ row.key }}"
+                  value="1"
+                  {% if row.is_rollover %}checked{% endif %}
+                  class="rounded border-neutral-300 accent-forest-700"
+                />
+                <span>Rollover</span>
+              </label>
+              <div class="flex items-center gap-1">
+                <span class="text-xs text-neutral-400">£</span>
+                <input
+                  type="number"
+                  name="budget_{{ row.key }}"
+                  value="{{ '%.0f' | format(row.budget_gbp) }}"
+                  min="0"
+                  step="10"
+                  class="w-20 rounded-md bg-white border border-neutral-300 px-2 py-1 text-sm text-right text-ink tabular-nums focus:border-ink focus:outline-none"
+                />
+              </div>
             </div>
           </div>
           <div class="mt-1.5 h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden">
             <div
-              class="h-full rounded-full {{ 'bg-red-600' if (row.is_over or row.variance_gbp < 0) else 'bg-forest-700' }}"
+              class="h-full rounded-full {{ 'bg-red-600' if row.is_over else 'bg-forest-700' }}"
               style="width: {{ [row.pct_used, 100] | min }}%"
             ></div>
           </div>
           <div class="mt-1 flex justify-between text-[11px] tabular-nums">
-            <span class="{{ 'text-red-700' if (row.is_over or row.variance_gbp < 0) else 'text-neutral-500' }}">
-              {% if row.variance_gbp >= 0 %}
-                {{ row.variance_gbp | gbp(0) }} under
+            <span class="{{ 'text-red-700' if row.is_over else 'text-neutral-500' }}">
+              {% if row.is_rollover %}
+                {% if row.remaining_gbp >= 0 %}
+                  {{ row.remaining_gbp | gbp(0) }} reserve remaining (spent {{ row.spent_gbp | gbp(0) }})
+                {% else %}
+                  {{ (row.remaining_gbp * -1) | gbp(0) }} over reserve (spent {{ row.spent_gbp | gbp(0) }})
+                {% endif %}
               {% else %}
-                {{ (row.variance_gbp * -1) | gbp(0) }} over
+                {% if row.remaining_gbp >= 0 %}
+                  {{ row.remaining_gbp | gbp(0) }} left
+                {% else %}
+                  {{ (row.remaining_gbp * -1) | gbp(0) }} over
+                {% endif %}
               {% endif %}
             </span>
             <span class="text-neutral-400">{{ row.pct_used }}%</span>
@@ -80,10 +213,10 @@
 
         <div class="pt-3 border-t border-neutral-100 flex items-center justify-between gap-3">
           <span class="text-xs text-neutral-500">
-            {% if budget_totals.variance < 0 %}
-            Bringing spend back to budget frees <strong class="text-ink">{{ (budget_totals.variance * -1) | gbp(0) }}/mo</strong>.
+            {% if budget_pacing.safe_to_spend_gbp < 0 %}
+            {{ budget_pacing.selected_month_label }} is <strong class="text-red-700">{{ (budget_pacing.safe_to_spend_gbp * -1) | gbp(0) }}</strong> over monthly budget.
             {% else %}
-            Currently <strong class="text-forest-700">{{ budget_totals.variance | gbp(0) }}/mo</strong> under budget.
+            <strong class="text-forest-700">{{ budget_pacing.safe_to_spend_gbp | gbp(0) }}</strong> remaining in {{ budget_pacing.selected_month_label }}.
             {% endif %}
           </span>
           <button
@@ -105,6 +238,7 @@
           hx-disabled-elt="find button[type=submit]"
           class="flex flex-wrap items-center gap-2"
         >
+          <input type="hidden" name="month" value="{{ budget_pacing.selected_month }}" />
           <input
             type="text"
             name="name"
@@ -136,6 +270,7 @@
         <div class="flex flex-wrap gap-1.5 pt-1">
           {% for c in custom_cats %}
           <form hx-post="/categories/delete" hx-target="#budget-panel" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="inline-flex items-center gap-1 rounded bg-neutral-100 px-2 py-0.5 text-[11px]">
+            <input type="hidden" name="month" value="{{ budget_pacing.selected_month }}" />
             <input type="hidden" name="key" value="{{ c.key }}" />
             <span class="font-medium text-ink">{{ c.label }}</span>
             <button type="submit" class="text-neutral-400 hover:text-red-600 ml-0.5" title="Remove category">×</button>

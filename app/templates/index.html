@@ -204,6 +204,55 @@
         <!-- Overview-only KPI Strip -->
         {% include "partials/kpi_cards.html" %}
 
+        <!-- Compact Monthly Budget Pacing Strip (Spec 03) -->
+        <div class="bg-white border border-neutral-200 rounded-lg px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="font-semibold text-ink">{{ budget_pacing.selected_month_label }} pacing</span>
+              <span
+                class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium border {{ 'bg-forest-50 text-forest-800 border-forest-100' if budget_pacing.pacing_tone == 'good' else ('bg-amber-50 text-amber-800 border-amber-200' if budget_pacing.pacing_tone == 'warn' else 'bg-red-50 text-red-700 border-red-200') }}"
+              >
+                {{ budget_pacing.pacing_status }}
+              </span>
+              <span class="text-neutral-500 tabular-nums">
+                {% if budget_pacing.is_current_month %}
+                Day {{ budget_pacing.day_of_month }} of {{ budget_pacing.days_in_month }} ·
+                {% endif %}
+                {{ budget_pacing.total_spent_gbp | gbp(0) }} of {{ budget_pacing.total_budget_gbp | gbp(0) }} spent
+              </span>
+            </div>
+            <div class="relative h-1.5 w-full max-w-md rounded-full bg-neutral-100">
+              <div
+                class="h-full rounded-full {{ 'bg-red-600' if budget_pacing.pacing_tone == 'danger' else ('bg-amber-600' if budget_pacing.pacing_tone == 'warn' else 'bg-forest-700') }}"
+                style="width: {{ [budget_pacing.pct_spent, 100] | min }}%"
+              ></div>
+              {% if budget_pacing.is_current_month %}
+              <div
+                class="absolute -top-0.5 h-2.5 w-0.5 bg-ink rounded-full"
+                style="left: {{ [budget_pacing.calendar_pace_pct, 100] | min }}%"
+              ></div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="flex items-center gap-4 shrink-0 text-xs tabular-nums">
+            <div class="text-right">
+              <div class="text-[11px] text-neutral-400">
+                {{ 'Safe to spend' if budget_pacing.safe_to_spend_gbp >= 0 else 'Over budget' }}
+              </div>
+              <div class="font-semibold {{ 'text-forest-700' if budget_pacing.safe_to_spend_gbp >= 0 else 'text-red-700' }}">
+                {{ (budget_pacing.safe_to_spend_gbp if budget_pacing.safe_to_spend_gbp >= 0 else budget_pacing.safe_to_spend_gbp * -1) | gbp(0) }}
+              </div>
+            </div>
+            <button
+              type="button"
+              @click="setTab('budgeting')"
+              class="rounded-md border border-neutral-300 hover:border-ink bg-white text-ink font-medium text-xs px-3 py-1.5 transition"
+            >
+              Budgets →
+            </button>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
             <div class="mb-3">
@@ -879,12 +928,18 @@
         if (window.htmx) htmx.trigger(form, 'submit');
       },
 
-      filterTransactionsByCategory(catKey) {
+      filterTransactionsByCategory(detail) {
+        const catKey = typeof detail === 'string' ? detail : (detail && detail.category ? detail.category : '');
+        const monthVal = typeof detail === 'object' && detail && detail.month ? detail.month : '';
         const catSelect = document.getElementById('tx-category-filter');
+        const monthSelect = document.getElementById('tx-month-filter');
         const form = document.getElementById('tx-filter-form');
         if (form) form.reset();
         if (catSelect && catKey) {
           catSelect.value = catKey;
+        }
+        if (monthSelect && monthVal) {
+          monthSelect.value = monthVal;
         }
         this.setTab('transactions');
         this.$nextTick(() => {

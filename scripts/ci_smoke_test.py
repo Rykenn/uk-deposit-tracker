@@ -7,11 +7,13 @@ SQLite OLTP database created during the test run.
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 import time
 import urllib.parse
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -38,7 +40,67 @@ def verify_domain_logic() -> None:
     )
     assert len(sim["labels"]) == 25
     assert sim["ending_balance_gbp"] > 50_000
-    print(f"[OK] Domain logic verified (24m projection: £{sim['ending_balance_gbp']:,.2f})")
+
+    # Spec 03: Rollover / Sinking Fund math & calendar pacing
+    synth_cats = [
+        {"key": "transport", "label": "Transport", "builtin": True},
+        {"key": "groceries", "label": "Groceries", "builtin": True},
+    ]
+    synth_cfg = {
+        "transport": {"monthly_budget_gbp": 650.0, "is_rollover": True},
+        "groceries": {"monthly_budget_gbp": 300.0, "is_rollover": False},
+    }
+    synth_spend = [
+        {"month_start": "2026-01-01", "category": "transport", "net_spend_gbp": 250.0},
+        {"month_start": "2026-02-01", "category": "transport", "net_spend_gbp": 200.0},
+        {"month_start": "2026-03-01", "category": "transport", "net_spend_gbp": 1100.0},
+        {"month_start": "2026-01-01", "category": "groceries", "net_spend_gbp": 280.0},
+        {"month_start": "2026-02-01", "category": "groceries", "net_spend_gbp": 310.0},
+        {"month_start": "2026-03-01", "category": "groceries", "net_spend_gbp": 150.0},
+    ]
+    synth_months = ["2026-01", "2026-02", "2026-03"]
+
+    # Month 3 (current month on 2026-03-15): transport carry_in = 2*650 - (250+200) = 850; avail = 1500; rem = 400
+    rows_m3, _, pacing_m3 = services.compute_budget_pacing(
+        categories=synth_cats,
+        budget_configs=synth_cfg,
+        monthly_category_spend=synth_spend,
+        all_months_ym=synth_months,
+        selected_month="2026-03",
+        reference_today=date(2026, 3, 15),
+    )
+    by_key = {r["key"]: r for r in rows_m3}
+    assert by_key["transport"]["carry_in_gbp"] == 850.0
+    assert by_key["transport"]["available_gbp"] == 1500.0
+    assert by_key["transport"]["remaining_gbp"] == 400.0
+    assert by_key["transport"]["is_over"] is False
+    assert by_key["groceries"]["carry_in_gbp"] == 0.0
+    assert by_key["groceries"]["available_gbp"] == 300.0
+    assert by_key["groceries"]["remaining_gbp"] == 150.0
+    assert pacing_m3["is_current_month"] is True
+    assert pacing_m3["calendar_pace_pct"] == round((15 / 31) * 100.0, 1)
+    assert pacing_m3["prev_month"] == "2026-02"
+    assert pacing_m3["next_month"] is None
+
+    # Past month (2026-02): calendar_pace_pct == 100.0, carry_in for transport = 650 - 250 = 400
+    rows_m2, _, pacing_m2 = services.compute_budget_pacing(
+        categories=synth_cats,
+        budget_configs=synth_cfg,
+        monthly_category_spend=synth_spend,
+        all_months_ym=synth_months,
+        selected_month="2026-02",
+        reference_today=date(2026, 3, 15),
+    )
+    t_m2 = next(r for r in rows_m2 if r["key"] == "transport")
+    assert t_m2["carry_in_gbp"] == 400.0
+    assert t_m2["available_gbp"] == 1050.0
+    assert t_m2["remaining_gbp"] == 850.0
+    assert pacing_m2["is_current_month"] is False
+    assert pacing_m2["calendar_pace_pct"] == 100.0
+    assert pacing_m2["prev_month"] == "2026-01"
+    assert pacing_m2["next_month"] == "2026-03"
+
+    print(f"[OK] Domain logic & Spec 03 rollover math verified (24m projection: £{sim['ending_balance_gbp']:,.2f})")
 
 
 def verify_oltp_and_hybrid_overlay() -> None:
@@ -107,8 +169,38 @@ def verify_oltp_and_hybrid_overlay() -> None:
     restored_dash = services.get_dashboard_data("demo")
     assert abs(float(restored_dash["ytd"]["spending"]) - before_spend) < 0.02
 
+    # Verify Spec 03 OLTP idempotent migration on legacy app_budgets without is_rollover
+    legacy_conn = sqlite3.connect(":memory:")
+    legacy_conn.row_factory = sqlite3.Row
+    legacy_conn.execute(
+        "CREATE TABLE app_budgets (category_key TEXT PRIMARY KEY, monthly_budget_gbp REAL NOT NULL DEFAULT 0.0, updated_at TEXT NOT NULL)"
+    )
+    legacy_conn.execute(
+        "INSERT INTO app_budgets (category_key, monthly_budget_gbp, updated_at) VALUES ('transport', 650.0, '2026-01-01T00:00:00Z')"
+    )
+    oltp._init_schema(legacy_conn)
+    migrated = legacy_conn.execute(
+        "SELECT monthly_budget_gbp, is_rollover FROM app_budgets WHERE category_key = 'transport'"
+    ).fetchone()
+    assert migrated is not None and float(migrated["monthly_budget_gbp"]) == 650.0 and int(migrated["is_rollover"]) == 0
+    legacy_conn.close()
+
+    # Verify Spec 03 rollover persistence & multi-month selection on demo data
+    demo_budgets = services.load_budgets("demo")
+    services.save_budgets("demo", demo_budgets, rollover_flags={"transport": True})
+    june_dash = services.get_dashboard_data("demo", selected_month="2026-06")
+    assert june_dash["budget_pacing"]["selected_month"] == "2026-06"
+    assert june_dash["budget_pacing"]["selected_month_label"] == "June 2026"
+    assert june_dash["budget_pacing"]["prev_month"] == "2026-05"
+    assert june_dash["budget_pacing"]["next_month"] == "2026-07"
+    june_transport = next(r for r in june_dash["budget_rows"] if r["key"] == "transport")
+    assert june_transport["is_rollover"] is True
+    assert june_transport["months_elapsed"] == 6
+    assert abs(june_transport["available_gbp"] - (june_transport["carry_in_gbp"] + june_transport["budget_gbp"])) < 0.01
+    services.save_budgets("demo", demo_budgets, rollover_flags={"transport": False})
+
     print(
-        f"[OK] Hybrid OLAP+OLTP & Spec 02 overrides verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
+        f"[OK] Hybrid OLAP+OLTP, Spec 02 overrides & Spec 03 rollover verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
         f"net worth: £{data['current_net_worth_gbp']:,.2f}, ledger: {ledger['total_count']} tx)"
     )
 
@@ -187,6 +279,36 @@ def verify_http_endpoints(port: int = 8771) -> None:
             assert r.status == 200
             assert "refreshTransactions" in (r.headers.get("HX-Trigger") or "")
         print(f"[OK] POST /transactions/{sample_id}/override/clear -> 200")
+
+        # Verify Spec 03 month-selected budget partial & rollover save endpoint
+        bud_month_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/partials/budget?month=2026-06",
+            headers={"Cookie": "data_mode=demo"},
+        )
+        with urllib.request.urlopen(bud_month_req, timeout=5) as r:
+            bud_body = r.read().decode("utf-8")
+            assert r.status == 200
+            assert "June 2026" in bud_body
+            assert "/partials/budget?month=2026-05" in bud_body
+            assert "/partials/budget?month=2026-07" in bud_body
+        print("[OK] GET /partials/budget?month=2026-06 -> 200")
+
+        save_bud_payload = urllib.parse.urlencode(
+            {"month": "2026-06", "budget_transport": "650", "rollover_transport": "1"}
+        ).encode("utf-8")
+        save_bud_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/budgets/save",
+            data=save_bud_payload,
+            headers={"Cookie": "data_mode=demo", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(save_bud_req, timeout=5) as r:
+            saved_body = r.read().decode("utf-8")
+            assert r.status == 200
+            assert "June 2026" in saved_body
+            assert "Carry-in" in saved_body
+            assert "Reserve left" in saved_body
+        print("[OK] POST /budgets/save (rollover + month preserved) -> 200")
 
         req_fc = urllib.request.Request(
             f"http://127.0.0.1:{port}/api/forecast?starting_balance=25000&monthly_contribution=1000&horizon_months=36&annual_aer_pct=4.5&include_lisa_bonus=true",

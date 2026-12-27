@@ -146,6 +146,7 @@ def _init_schema(conn: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS app_budgets (
             category_key TEXT PRIMARY KEY,
             monthly_budget_gbp REAL NOT NULL DEFAULT 0.0,
+            is_rollover INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         );
 
@@ -192,6 +193,10 @@ def _init_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    # Idempotent schema migrations for existing SQLite OLTP databases
+    budget_cols = {row["name"] for row in conn.execute("PRAGMA table_info(app_budgets)").fetchall()}
+    if "is_rollover" not in budget_cols:
+        conn.execute("ALTER TABLE app_budgets ADD COLUMN is_rollover INTEGER NOT NULL DEFAULT 0")
     conn.commit()
 
 
@@ -396,14 +401,53 @@ def get_budgets(mode: str) -> dict[str, float]:
         return {r["category_key"]: float(r["monthly_budget_gbp"]) for r in rows}
 
 
-def save_budgets(mode: str, budgets: dict[str, float]) -> None:
+def get_budget_configs(mode: str) -> dict[str, dict[str, Any]]:
+    with _connect(mode) as conn:
+        rows = conn.execute(
+            "SELECT category_key, monthly_budget_gbp, is_rollover FROM app_budgets"
+        ).fetchall()
+        return {
+            r["category_key"]: {
+                "monthly_budget_gbp": float(r["monthly_budget_gbp"]),
+                "is_rollover": bool(r["is_rollover"]),
+            }
+            for r in rows
+        }
+
+
+def save_budgets(
+    mode: str,
+    budgets: dict[str, float],
+    rollover_flags: dict[str, bool] | None = None,
+) -> None:
     now = _utc_now()
     with _connect(mode) as conn:
         for k, v in budgets.items():
-            conn.execute(
-                "INSERT OR REPLACE INTO app_budgets (category_key, monthly_budget_gbp, updated_at) VALUES (?, ?, ?)",
-                (k, max(0.0, float(v)), now),
-            )
+            amt = max(0.0, float(v))
+            if rollover_flags is not None:
+                is_roll = 1 if rollover_flags.get(k, False) else 0
+                conn.execute(
+                    """
+                    INSERT INTO app_budgets (category_key, monthly_budget_gbp, is_rollover, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(category_key) DO UPDATE SET
+                        monthly_budget_gbp = excluded.monthly_budget_gbp,
+                        is_rollover = excluded.is_rollover,
+                        updated_at = excluded.updated_at
+                    """,
+                    (k, amt, is_roll, now),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO app_budgets (category_key, monthly_budget_gbp, is_rollover, updated_at)
+                    VALUES (?, ?, 0, ?)
+                    ON CONFLICT(category_key) DO UPDATE SET
+                        monthly_budget_gbp = excluded.monthly_budget_gbp,
+                        updated_at = excluded.updated_at
+                    """,
+                    (k, amt, now),
+                )
         conn.commit()
 
 

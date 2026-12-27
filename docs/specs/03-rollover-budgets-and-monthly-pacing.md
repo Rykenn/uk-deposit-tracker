@@ -59,8 +59,8 @@ Budgeting against a static 3-month average breaks down in two common personal fi
 
 ## 4. Acceptance Criteria & Test Plan
 
-- [ ] Existing `data/private/app_oltp.db` auto-migrates cleanly without data loss (retaining existing £650 transport budget and all rules/snapshots).
-- [ ] Toggling **Rollover** on a category accurately computes `carry_in_gbp`, `available_gbp`, and `remaining_gbp` for every month in the dataset.
-- [ ] Stepping `< Prev` / `Next >` across months updates both the pacing bar and per-category actuals via HTMX in `<100ms`.
-- [ ] For the current month, the calendar-pace tick renders at the exact `day / days_in_month` percentage; for completed past months, it displays final month variance.
-- [ ] Unit tests in `scripts/ci_smoke_test.py` validate rollover reserve math across a multi-month period and `GET /partials/budget` returns `200 OK`.
+- [x] Existing `data/private/app_oltp.db` auto-migrates cleanly without data loss (retaining existing £650 transport budget and all rules/snapshots).
+- [x] Toggling **Rollover** on a category accurately computes `carry_in_gbp`, `available_gbp`, and `remaining_gbp` for every month in the dataset.
+- [x] Stepping `< Prev` / `Next >` across months updates both the pacing bar and per-category actuals via HTMX in `<100ms`.
+- [x] For the current month, the calendar-pace tick renders at the exact `day / days_in_month` percentage; for completed past months, it displays final month variance.
+- [x] Unit tests in `scripts/ci_smoke_test.py` validate rollover reserve math across a multi-month period and `GET /partials/budget` returns `200 OK`.
