@@ -39,6 +39,14 @@
     .htmx-indicator { display: none; }
     .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline-flex; }
     [x-cloak] { display: none !important; }
+    :is(a, button, input, select, summary):focus-visible {
+      outline: 2px solid rgba(20, 83, 45, 0.45);
+      outline-offset: 2px;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
   </style>
 </head>
 <body class="bg-canvas text-ink min-h-screen antialiased">

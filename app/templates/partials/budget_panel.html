@@ -13,7 +13,7 @@
           <h3 class="text-sm font-semibold text-ink">Monthly category budgets</h3>
           <p class="text-xs text-neutral-500 mt-0.5">Recent 3-month average active spend vs. your monthly target.</p>
         </div>
-        <div class="text-right tabular-nums text-xs">
+        <div class="text-right tabular-nums text-xs shrink-0 whitespace-nowrap">
           <div class="text-neutral-400">3m avg / budget</div>
           <div class="font-semibold {{ 'text-forest-700' if budget_totals.variance >= 0 else 'text-red-700' }}">
             {{ budget_totals.avg_3m | gbp(0) }} / {{ budget_totals.budget | gbp(0) }}
@@ -21,7 +21,7 @@
         </div>
       </div>
 
-      <form hx-post="/budgets/save" hx-target="#budget-panel" hx-swap="outerHTML" class="space-y-3.5">
+      <form hx-post="/budgets/save" hx-target="#budget-panel" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="space-y-3.5">
         {% for row in budget_rows %}
         <div>
           <div class="flex items-center justify-between gap-3">
@@ -50,12 +50,12 @@
           </div>
           <div class="mt-1.5 h-1.5 w-full rounded-full bg-neutral-100 overflow-hidden">
             <div
-              class="h-full rounded-full {{ 'bg-red-600' if row.is_over else 'bg-forest-700' }}"
+              class="h-full rounded-full {{ 'bg-red-600' if (row.is_over or row.variance_gbp < 0) else 'bg-forest-700' }}"
               style="width: {{ [row.pct_used, 100] | min }}%"
             ></div>
           </div>
           <div class="mt-1 flex justify-between text-[11px] tabular-nums">
-            <span class="{{ 'text-red-700' if row.is_over else 'text-neutral-500' }}">
+            <span class="{{ 'text-red-700' if (row.is_over or row.variance_gbp < 0) else 'text-neutral-500' }}">
               {% if row.variance_gbp >= 0 %}
                 {{ row.variance_gbp | gbp(0) }} under
               {% else %}
@@ -91,6 +91,7 @@
           hx-post="/categories/add"
           hx-target="#budget-panel"
           hx-swap="outerHTML"
+          hx-disabled-elt="find button[type=submit]"
           class="flex flex-wrap items-center gap-2"
         >
           <input
@@ -123,7 +124,7 @@
         {% if custom_cats %}
         <div class="flex flex-wrap gap-1.5 pt-1">
           {% for c in custom_cats %}
-          <form hx-post="/categories/delete" hx-target="#budget-panel" hx-swap="outerHTML" class="inline-flex items-center gap-1 rounded bg-neutral-100 px-2 py-0.5 text-[11px]">
+          <form hx-post="/categories/delete" hx-target="#budget-panel" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="inline-flex items-center gap-1 rounded bg-neutral-100 px-2 py-0.5 text-[11px]">
             <input type="hidden" name="key" value="{{ c.key }}" />
             <span class="font-medium text-ink">{{ c.label }}</span>
             <button type="submit" class="text-neutral-400 hover:text-red-600 ml-0.5" title="Remove category">×</button>
@@ -139,7 +140,7 @@
       <div class="pb-3 border-b border-neutral-100">
         <h3 class="text-sm font-semibold text-ink">Category rules &amp; uncategorised merchants</h3>
         <p class="text-xs text-neutral-500 mt-0.5">
-          Amex <code>Fuel</code> &amp; <code>Parking</code> route to <code>transport</code> automatically. Rules save instantly to SQLite OLTP (<code>app_oltp.db</code>) and overlay the DuckDB warehouse live.
+          Amex Fuel &amp; Parking route to Transport automatically. Custom keyword rules apply immediately across your dashboard.
         </p>
       </div>
 
@@ -148,6 +149,7 @@
         hx-post="/rules/add"
         hx-target="#budget-panel"
         hx-swap="outerHTML"
+        hx-disabled-elt="find button[type=submit]"
         class="flex flex-wrap items-center gap-2 rounded-md bg-neutral-50 border border-neutral-200/80 p-3"
       >
         <input
@@ -181,7 +183,7 @@
         </summary>
         <div class="mt-2 pt-2 border-t border-neutral-100 flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
           {% for r in custom_rules %}
-          <form hx-post="/rules/delete" hx-target="#budget-panel" hx-swap="outerHTML" class="inline-flex items-center gap-1 rounded bg-neutral-100 px-2 py-0.5 text-[11px]">
+          <form hx-post="/rules/delete" hx-target="#budget-panel" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="inline-flex items-center gap-1 rounded bg-neutral-100 px-2 py-0.5 text-[11px]">
             <input type="hidden" name="keyword" value="{{ r.keyword }}" />
             <span class="font-medium text-ink">{{ r.keyword }}</span>
             <span class="text-neutral-400">→ {{ r.category }}</span>
@@ -201,6 +203,7 @@
             hx-post="/rules/add"
             hx-target="#budget-panel"
             hx-swap="outerHTML"
+            hx-disabled-elt="find button[type=submit]"
             class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
           >
             <div class="min-w-0">

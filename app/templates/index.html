@@ -236,13 +236,13 @@
 
           <div class="bg-white border border-neutral-200 rounded-lg p-5">
             <h2 class="text-sm font-semibold text-ink">Transfers (excluded from spend)</h2>
-            <p class="text-xs text-neutral-500 mb-3">Tracked separately in <code>fct_monthly_transfers</code></p>
+            <p class="text-xs text-neutral-500 mb-3">Tracked separately from monthly active spending</p>
             <div class="divide-y divide-neutral-100 text-xs tabular-nums">
               {% for dest, stats in transfer_summary.items() %}
               <div class="py-2.5 flex items-center justify-between">
                 <div>
                   <div class="font-medium text-ink">{{ dest }}</div>
-                  <div class="text-neutral-400">{{ stats.count }} transfers · In {{ stats.inflow | gbp(0) }}</div>
+                  <div class="text-neutral-400">{{ stats.count }} {{ 'transfer' if stats.count == 1 else 'transfers' }} · In {{ stats.inflow | gbp(0) }}</div>
                 </div>
                 <div class="text-right">
                   <div class="font-semibold text-ink">Out {{ stats.outflow | gbp(0) }}</div>
@@ -268,23 +268,26 @@
             <table class="w-full text-left text-xs tabular-nums">
               <thead class="text-neutral-500 border-b border-neutral-200">
                 <tr>
-                  <th class="py-2 pr-3 font-medium">Date</th>
-                  <th class="py-2 pr-3 font-medium">Account</th>
-                  <th class="py-2 pr-3 font-medium">Merchant</th>
-                  <th class="py-2 pr-3 font-medium">Category</th>
-                  <th class="py-2 text-right font-medium">Amount</th>
+                  <th class="py-2 pr-2 sm:pr-3 font-medium whitespace-nowrap">Date</th>
+                  <th class="py-2 pr-3 font-medium hidden sm:table-cell">Account</th>
+                  <th class="py-2 pr-2 sm:pr-3 font-medium">Merchant</th>
+                  <th class="py-2 pr-3 font-medium hidden sm:table-cell">Category</th>
+                  <th class="py-2 text-right font-medium whitespace-nowrap">Amount</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-neutral-100">
                 {% for tx in recent_transactions[:10] %}
                 <tr class="hover:bg-neutral-50">
-                  <td class="py-2 pr-3 text-neutral-500">{{ tx.transaction_date }}</td>
-                  <td class="py-2 pr-3 text-neutral-500 capitalize">{{ tx.source_system }}</td>
-                  <td class="py-2 pr-3 font-medium text-ink">{{ tx.merchant_name }}</td>
-                  <td class="py-2 pr-3">
+                  <td class="py-2 pr-2 sm:pr-3 text-neutral-500 whitespace-nowrap">{{ tx.transaction_date }}</td>
+                  <td class="py-2 pr-3 text-neutral-500 capitalize hidden sm:table-cell">{{ tx.source_system }}</td>
+                  <td class="py-2 pr-2 sm:pr-3 font-medium text-ink">
+                    <div class="truncate max-w-[125px] sm:max-w-none" title="{{ tx.merchant_name }}">{{ tx.merchant_name }}</div>
+                    <div class="sm:hidden text-[11px] font-normal {{ 'text-amber-700' if tx.category == 'uncategorised' else 'text-neutral-400' }}">{{ tx.category }}</div>
+                  </td>
+                  <td class="py-2 pr-3 hidden sm:table-cell whitespace-nowrap">
                     <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
                   </td>
-                  <td class="py-2 text-right font-medium {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
+                  <td class="py-2 text-right font-medium whitespace-nowrap {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
                     {{ tx.amount_gbp | gbp(2) }}
                   </td>
                 </tr>
@@ -303,7 +306,7 @@
           <div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Transactions</h1>
             <p class="text-xs text-neutral-500 mt-0.5">
-              Unified Starling &amp; Amex active ledger ({{ total_active_tx.count }} transactions). Live search, filters, and per-transaction overrides arrive in Spec 02.
+              Unified Starling &amp; Amex active ledger ({{ total_active_tx.count }} transactions).
             </p>
           </div>
           <div class="flex items-center gap-4 text-xs tabular-nums">
@@ -329,23 +332,26 @@
             <table class="w-full text-left text-xs tabular-nums">
               <thead class="text-neutral-500 border-b border-neutral-200">
                 <tr>
-                  <th class="py-2 pr-3 font-medium">Date</th>
-                  <th class="py-2 pr-3 font-medium">Account</th>
-                  <th class="py-2 pr-3 font-medium">Merchant</th>
-                  <th class="py-2 pr-3 font-medium">Category</th>
-                  <th class="py-2 text-right font-medium">Amount</th>
+                  <th class="py-2 pr-2 sm:pr-3 font-medium whitespace-nowrap">Date</th>
+                  <th class="py-2 pr-3 font-medium hidden sm:table-cell">Account</th>
+                  <th class="py-2 pr-2 sm:pr-3 font-medium">Merchant</th>
+                  <th class="py-2 pr-3 font-medium hidden sm:table-cell">Category</th>
+                  <th class="py-2 text-right font-medium whitespace-nowrap">Amount</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-neutral-100">
                 {% for tx in recent_transactions %}
                 <tr class="hover:bg-neutral-50">
-                  <td class="py-2 pr-3 text-neutral-500">{{ tx.transaction_date }}</td>
-                  <td class="py-2 pr-3 text-neutral-500 capitalize">{{ tx.source_system }}</td>
-                  <td class="py-2 pr-3 font-medium text-ink">{{ tx.merchant_name }}</td>
-                  <td class="py-2 pr-3">
+                  <td class="py-2 pr-2 sm:pr-3 text-neutral-500 whitespace-nowrap">{{ tx.transaction_date }}</td>
+                  <td class="py-2 pr-3 text-neutral-500 capitalize hidden sm:table-cell">{{ tx.source_system }}</td>
+                  <td class="py-2 pr-2 sm:pr-3 font-medium text-ink">
+                    <div class="truncate max-w-[125px] sm:max-w-none" title="{{ tx.merchant_name }}">{{ tx.merchant_name }}</div>
+                    <div class="sm:hidden text-[11px] font-normal {{ 'text-amber-700' if tx.category == 'uncategorised' else 'text-neutral-400' }}">{{ tx.category }}</div>
+                  </td>
+                  <td class="py-2 pr-3 hidden sm:table-cell whitespace-nowrap">
                     <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
                   </td>
-                  <td class="py-2 text-right font-medium {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
+                  <td class="py-2 text-right font-medium whitespace-nowrap {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
                     {{ tx.amount_gbp | gbp(2) }}
                   </td>
                 </tr>
@@ -364,7 +370,7 @@
           <div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Budgeting &amp; Rules</h1>
             <p class="text-xs text-neutral-500 mt-0.5">
-              Set monthly category limits, create custom categories, and map merchants in real time via SQLite OLTP.
+              Set monthly category limits, create custom categories, and map merchants in real time.
             </p>
           </div>
           <div class="flex items-center gap-5 text-xs tabular-nums">
@@ -426,16 +432,18 @@
                 See what you'll accumulate over any timeframe independent of a fixed goal, with your property targets overlaid.
               </p>
             </div>
-            <div class="flex items-center gap-2 text-xs">
+            <div class="inline-flex items-center rounded-md border border-neutral-200 bg-neutral-50 p-0.5 text-xs shrink-0">
               <button
                 type="button"
                 @click="sim.starting = startingDeposit; updateForecast()"
-                class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
+                :class="Number(sim.starting) === Number(startingDeposit) ? 'bg-ink text-white shadow-sm' : 'text-neutral-600 hover:text-ink'"
+                class="px-2.5 py-1 rounded font-medium transition whitespace-nowrap"
               >Deposit fund</button>
               <button
                 type="button"
                 @click="sim.starting = startingNetWorth; updateForecast()"
-                class="px-2.5 py-1 rounded-md border border-neutral-300 hover:border-ink text-ink font-medium transition"
+                :class="Number(sim.starting) === Number(startingNetWorth) ? 'bg-ink text-white shadow-sm' : 'text-neutral-600 hover:text-ink'"
+                class="px-2.5 py-1 rounded font-medium transition whitespace-nowrap"
               >Total net worth</button>
             </div>
           </div>
@@ -506,6 +514,15 @@
             </div>
           </div>
 
+          <!-- Projection Error Notice -->
+          <div
+            x-show="forecastError"
+            x-cloak
+            role="alert"
+            class="mt-4 rounded-md bg-red-50 border border-red-200 px-3.5 py-2 text-xs text-red-800"
+            x-text="forecastError"
+          ></div>
+
           <!-- Projection Summary Strip -->
           <div class="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 py-3.5 px-4 rounded-md bg-neutral-50 border border-neutral-200/80 tabular-nums">
             <div>
@@ -564,7 +581,7 @@
           <div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Data &amp; Sync</h1>
             <p class="text-xs text-neutral-500 mt-0.5">
-              Run batch dbt 2.0 ELT pipelines, sync Starling API v2, upload Amex CSV statements, and log live ISA/LISA balances.
+              Sync Starling transactions, upload Amex CSV statements, rebuild analytics, and log live ISA/LISA balances.
             </p>
           </div>
           <div class="flex items-center gap-5 text-xs tabular-nums">
@@ -582,15 +599,16 @@
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <!-- Starling Sync & Batch ELT -->
           <div class="bg-white border border-neutral-200 rounded-lg p-5">
-            <h3 class="text-sm font-semibold text-ink">Batch ELT: Starling sync &amp; dbt 2.0</h3>
+            <h3 class="text-sm font-semibold text-ink">Starling sync &amp; rebuild</h3>
             <p class="text-xs text-neutral-500 mt-0.5">
-              Pulls settled transactions from Starling API v2 into git-ignored <code>data/private/</code>, flushes SQLite OLTP rules &amp; snapshots to dbt inputs, and materializes Bronze → Silver → Gold with 83 tests.
+              Pulls settled transactions from Starling into local private storage and rebuilds all analytics tables and data checks.
             </p>
 
             <form
               hx-post="/actions/sync-starling"
               hx-target="#global-sync-status"
               hx-swap="innerHTML"
+              hx-disabled-elt="find button"
               class="mt-4 space-y-3"
             >
               <div class="grid grid-cols-2 gap-3">
@@ -648,6 +666,7 @@
               hx-encoding="multipart/form-data"
               hx-target="#global-sync-status"
               hx-swap="innerHTML"
+              hx-disabled-elt="find button[type=submit]"
               class="mt-4 space-y-3"
             >
               <input
@@ -673,7 +692,9 @@
               <div>
                 <div class="text-neutral-400 capitalize">{{ src.source_system }}</div>
                 <div class="font-medium text-ink">{{ src.tx_count }} active tx</div>
-                <div class="text-[11px] text-neutral-400">{{ src.min_date }} to {{ src.max_date }}</div>
+                <div class="text-[11px] text-neutral-400">
+                  <span class="whitespace-nowrap">{{ src.min_date }}</span> to <span class="whitespace-nowrap">{{ src.max_date }}</span>
+                </div>
               </div>
               {% endfor %}
             </div>
@@ -725,6 +746,7 @@
         total_lisa_bonus_gbp: 0,
         milestones: [],
       },
+      forecastError: '',
 
       init() {
         this.$nextTick(() => {
@@ -747,6 +769,7 @@
         this.tab = name;
         this.mobileNavOpen = false;
         history.replaceState(null, '', '#' + name);
+        window.scrollTo({ top: 0, behavior: 'instant' });
         if (name === 'overview') this.$nextTick(() => this.ensureOverviewCharts());
         if (name === 'goals') this.$nextTick(() => this.updateForecast());
       },
@@ -871,10 +894,18 @@
         if (syncGoalsPanel && window.htmx) {
           tasks.push(htmx.ajax('GET', '/partials/goals?' + qs, { target: '#goals-panel', swap: 'outerHTML' }));
         }
-        const [resp] = await Promise.all(tasks);
-        if (!resp.ok) return;
-        this.forecast = await resp.json();
-        this.renderForecastChart();
+        try {
+          const [resp] = await Promise.all(tasks);
+          if (!resp.ok) {
+            this.forecastError = 'Could not update projection. Check your inputs and try again.';
+            return;
+          }
+          this.forecastError = '';
+          this.forecast = await resp.json();
+          this.renderForecastChart();
+        } catch (_err) {
+          this.forecastError = 'Network error while updating projection. Make sure the local server is running.';
+        }
       },
 
       renderForecastChart() {

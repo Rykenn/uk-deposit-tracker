@@ -773,7 +773,7 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
                 "ytd_gbp": ytd_amt,
                 "variance_gbp": variance,
                 "pct_used": pct_used,
-                "is_over": avg_3m_amt > budget_amt and budget_amt > 0,
+                "is_over": avg_3m_amt > budget_amt,
             }
         )
 
