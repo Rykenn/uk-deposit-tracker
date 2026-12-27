@@ -58,9 +58,9 @@ Currently, the app uses a top horizontal tab bar and renders the 4 Overview KPI 
 
 ## 4. Acceptance Criteria & Test Plan
 
-- [ ] Desktop (`>= 768px`) displays a fixed left sidebar with all nav items, bottom Dataset toggle, and live OLTP sync indicator.
-- [ ] Mobile (`< 768px`) collapses sidebar behind a clean Menu button drawer with backdrop click-to-close.
-- [ ] 4 KPI cards appear on **Overview** only; other tabs display focused page headers without redundant KPI clutter.
-- [ ] Switching tabs updates the URL hash and resizes/renders Chart.js canvases cleanly with zero console errors.
-- [ ] `scripts/ci_smoke_test.py` passes `200 OK` on `/`, `/partials/kpis`, `/partials/goals`, `/partials/sync-badge`, and `/api/forecast`.
-- [ ] `dbt test` passes `83/83` in Demo Mode; zero private files tracked.
+- [x] Desktop (`>= 768px`) displays a fixed left sidebar with all nav items, bottom Dataset toggle, and live OLTP sync indicator.
+- [x] Mobile (`< 768px`) collapses sidebar behind a clean Menu button drawer with backdrop click-to-close.
+- [x] 4 KPI cards appear on **Overview** only; other tabs display focused page headers without redundant KPI clutter.
+- [x] Switching tabs updates the URL hash and resizes/renders Chart.js canvases cleanly with zero console errors.
+- [x] `scripts/ci_smoke_test.py` passes `200 OK` on `/`, `/partials/kpis`, `/partials/goals`, `/partials/sync-badge`, and `/api/forecast`.
+- [x] `dbt test` passes `83/83` in Demo Mode; zero private files tracked.

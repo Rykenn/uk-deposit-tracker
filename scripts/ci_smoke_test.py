@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -56,9 +57,59 @@ def verify_oltp_and_hybrid_overlay() -> None:
     assert del_rule.ok, del_rule
     del_cat = services.delete_category("demo", "ci_test_holidays")
     assert del_cat.ok, del_cat
+
+    # Verify Spec 02: searchable ledger, single-tx override precedence, and budget exclusion math
+    ledger = services.query_transactions("demo", limit=100)
+    assert ledger["total_count"] > 50, "Expected >50 transactions in demo ledger"
+    expenses = [tx for tx in ledger["items"] if tx["amount_gbp"] < 0 and tx["category"] != "shopping"]
+    assert expenses, "Expected at least one non-shopping expense in demo ledger"
+    target_tx = expenses[0]
+    tx_id = target_tx["transaction_id"]
+    orig_cat = target_tx["category"]
+    tx_abs_amt = abs(float(target_tx["amount_gbp"]))
+
+    before_dash = services.get_dashboard_data("demo")
+    before_spend = float(before_dash["ytd"]["spending"])
+
+    # Override ONLY this transaction's category and mark excluded from budget
+    ov_res = services.save_transaction_override(
+        mode="demo",
+        transaction_id=tx_id,
+        category_override="shopping",
+        note="CI test reimbursed expense",
+        tags="ci-test, reimbursable",
+        exclude_from_budget=True,
+    )
+    assert ov_res.ok, ov_res
+
+    detail = services.get_transaction_detail("demo", tx_id)
+    assert detail is not None
+    assert detail["category"] == "shopping"
+    assert detail["rule_category"] == orig_cat
+    assert detail["exclude_from_budget"] is True
+    assert detail["note"] == "CI test reimbursed expense"
+    assert detail["tags"] == "ci-test,reimbursable"
+
+    # Excluded transaction remains visible in ledger with status=excluded, and drops from YTD active spend
+    excl_ledger = services.query_transactions("demo", status="excluded")
+    assert any(tx["transaction_id"] == tx_id for tx in excl_ledger["items"])
+    after_dash = services.get_dashboard_data("demo")
+    after_spend = float(after_dash["ytd"]["spending"])
+    assert abs((before_spend - after_spend) - tx_abs_amt) < 0.02, (
+        f"Expected spend to drop by £{tx_abs_amt:.2f}, got £{before_spend:.2f} -> £{after_spend:.2f}"
+    )
+
+    # Clear override and confirm restoration
+    clr_res = services.clear_transaction_override("demo", tx_id)
+    assert clr_res.ok, clr_res
+    restored = services.get_transaction_detail("demo", tx_id)
+    assert restored is not None and restored["category"] == orig_cat and restored["exclude_from_budget"] is False
+    restored_dash = services.get_dashboard_data("demo")
+    assert abs(float(restored_dash["ytd"]["spending"]) - before_spend) < 0.02
+
     print(
-        f"[OK] Hybrid OLAP+OLTP verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
-        f"net worth: £{data['current_net_worth_gbp']:,.2f})"
+        f"[OK] Hybrid OLAP+OLTP & Spec 02 overrides verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
+        f"net worth: £{data['current_net_worth_gbp']:,.2f}, ledger: {ledger['total_count']} tx)"
     )
 
 
@@ -81,7 +132,7 @@ def verify_http_endpoints(port: int = 8771) -> None:
                 time.sleep(0.25)
         assert ready, "Uvicorn server did not become ready in time"
 
-        for route in ("/", "/partials/kpis", "/partials/goals", "/partials/sync-badge"):
+        for route in ("/", "/partials/kpis", "/partials/goals", "/partials/sync-badge", "/partials/budget", "/partials/transactions"):
             req = urllib.request.Request(f"http://127.0.0.1:{port}{route}", headers={"Cookie": "data_mode=demo"})
             with urllib.request.urlopen(req, timeout=5) as r:
                 body = r.read().decode("utf-8")
@@ -90,10 +141,52 @@ def verify_http_endpoints(port: int = 8771) -> None:
                 if route == "/":
                     assert "<aside" in body
                     assert "mobileNavOpen" in body
+                    assert "txDrawerOpen" in body
+                    assert 'id="tx-filter-form"' in body
                     for tab in ("overview", "transactions", "budgeting", "goals", "data"):
                         assert f"setTab('{tab}')" in body
                     assert body.count('id="oltp-sync-badge"') == 1
+                if route == "/partials/transactions":
+                    assert 'id="transactions-table"' in body
             print(f"[OK] GET {route} -> 200")
+
+        # Verify Spec 02 transaction drawer & override HTTP endpoints
+        sample_tx = services.query_transactions("demo", limit=1)["items"][0]
+        sample_id = sample_tx["transaction_id"]
+        drawer_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/partials/transactions/{sample_id}",
+            headers={"Cookie": "data_mode=demo"},
+        )
+        with urllib.request.urlopen(drawer_req, timeout=5) as r:
+            drawer_body = r.read().decode("utf-8")
+            assert r.status == 200
+            assert sample_tx["merchant_name"] in drawer_body
+        print(f"[OK] GET /partials/transactions/{sample_id} -> 200")
+
+        ov_payload = urllib.parse.urlencode(
+            {"category_override": "shopping", "note": "HTTP smoke", "tags": "smoke", "exclude_from_budget": "1"}
+        ).encode("utf-8")
+        ov_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/transactions/{sample_id}/override",
+            data=ov_payload,
+            headers={"Cookie": "data_mode=demo", "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(ov_req, timeout=5) as r:
+            assert r.status == 200
+            assert "refreshTransactions" in (r.headers.get("HX-Trigger") or "")
+        print(f"[OK] POST /transactions/{sample_id}/override -> 200")
+
+        clr_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/transactions/{sample_id}/override/clear",
+            data=b"",
+            headers={"Cookie": "data_mode=demo"},
+            method="POST",
+        )
+        with urllib.request.urlopen(clr_req, timeout=5) as r:
+            assert r.status == 200
+            assert "refreshTransactions" in (r.headers.get("HX-Trigger") or "")
+        print(f"[OK] POST /transactions/{sample_id}/override/clear -> 200")
 
         req_fc = urllib.request.Request(
             f"http://127.0.0.1:{port}/api/forecast?starting_balance=25000&monthly_contribution=1000&horizon_months=36&annual_aer_pct=4.5&include_lisa_bonus=true",

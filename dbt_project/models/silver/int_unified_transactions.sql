@@ -10,7 +10,8 @@ with unioned as (
         direction,
         amount_gbp,
         currency,
-        source_category
+        source_category,
+        merchant_details
     from {{ ref('stg_starling') }}
 
     union all
@@ -26,7 +27,8 @@ with unioned as (
         direction,
         amount_gbp,
         currency,
-        source_category
+        source_category,
+        merchant_details
     from {{ ref('stg_amex') }}
 ),
 
@@ -88,6 +90,7 @@ categorised as (
         tx.amount_gbp,
         tx.currency,
         tx.source_category,
+        tx.merchant_details,
         tx.transfer_tag,
         case
             -- 1. Income detection (BACS / interest / Starling INCOME / income rule)

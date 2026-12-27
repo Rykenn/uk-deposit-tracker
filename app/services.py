@@ -416,9 +416,52 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
             """
         )
 
-    # Create live-overlay view combining OLAP silver transactions with live OLTP rules
+    # Hydrate OLTP per-transaction overrides into temp table (<5ms)
     con.execute(
         """
+        CREATE TEMP TABLE oltp_tx_overrides (
+            transaction_id VARCHAR,
+            category_override VARCHAR,
+            note VARCHAR,
+            tags VARCHAR,
+            exclude_from_budget BOOLEAN
+        )
+        """
+    )
+    tx_overrides = oltp.list_tx_overrides(mode)
+    if tx_overrides:
+        con.executemany(
+            "INSERT INTO oltp_tx_overrides VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    ov["transaction_id"],
+                    ov["category_override"],
+                    ov["note"],
+                    ov["tags"],
+                    bool(ov["exclude_from_budget"]),
+                )
+                for ov in tx_overrides
+            ],
+        )
+
+    # Check if warehouse silver table includes merchant_details (backwards-compatible)
+    silver_cols = {
+        row[0]
+        for row in con.execute(
+            """
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_catalog = 'warehouse'
+              AND table_schema = 'silver'
+              AND table_name = 'int_unified_transactions'
+            """
+        ).fetchall()
+    }
+    merchant_details_expr = "coalesce(tx.merchant_details, '')" if "merchant_details" in silver_cols else "''"
+
+    # Create live-overlay view combining OLAP silver transactions with live OLTP overrides & rules
+    con.execute(
+        f"""
         CREATE TEMP VIEW v_live_transactions AS
         WITH combined_rules AS (
             SELECT lower(trim(keyword)) AS keyword, trim(category) AS category, cast(priority AS INTEGER) AS priority
@@ -426,68 +469,100 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
             UNION ALL
             SELECT lower(trim(keyword)) AS keyword, trim(category) AS category, cast(priority AS INTEGER) AS priority
             FROM oltp_rules
+        ),
+        rule_matched AS (
+            SELECT
+                tx.transaction_id,
+                tx.source_system,
+                tx.transaction_date,
+                tx.month_start,
+                tx.uk_tax_year,
+                tx.merchant_name,
+                tx.reference,
+                tx.payment_type,
+                tx.direction,
+                tx.amount_gbp,
+                tx.source_category,
+                {merchant_details_expr} AS merchant_details,
+                CASE
+                    WHEN tx.amount_gbp > 0
+                         AND (
+                             coalesce(r.category, 'uncategorised') = 'income'
+                             OR tx.payment_type IN ('DIRECT_CREDIT', 'NOSTRO_DEPOSIT')
+                             OR (tx.source_system = 'starling' AND tx.source_category = 'INCOME')
+                         )
+                        THEN 'income'
+                    WHEN tx.source_system = 'amex'
+                         AND (
+                             lower(tx.source_category) LIKE '%fuel%'
+                             OR lower(tx.source_category) LIKE '%parking%'
+                         )
+                        THEN 'transport'
+                    WHEN r.category IS NOT NULL
+                        THEN r.category
+                    WHEN tx.source_system = 'amex' AND lower(tx.source_category) LIKE '%grocer%'
+                        THEN 'groceries'
+                    WHEN tx.source_system = 'amex'
+                         AND (
+                             lower(tx.source_category) LIKE '%restaurant%'
+                             OR lower(tx.source_category) LIKE '%bars & caf%'
+                         )
+                        THEN 'dining'
+                    WHEN tx.source_system = 'amex' AND lower(tx.source_category) LIKE 'travel-%'
+                        THEN 'transport'
+                    ELSE 'uncategorised'
+                END AS rule_category,
+                r.category AS matched_rule_category
+            FROM warehouse.silver.int_unified_transactions AS tx
+            LEFT JOIN combined_rules AS r
+                ON lower(tx.merchant_name) LIKE '%' || r.keyword || '%'
+                OR (
+                    lower(tx.reference) LIKE '%' || r.keyword || '%'
+                    AND r.keyword != 'paypal'
+                )
+            QUALIFY row_number() OVER (
+                PARTITION BY tx.transaction_id
+                ORDER BY
+                    CASE WHEN r.keyword = 'paypal' THEN 9000 ELSE coalesce(r.priority, 9999) END ASC,
+                    length(coalesce(r.keyword, '')) DESC
+            ) = 1
         )
         SELECT
-            tx.transaction_id,
-            tx.source_system,
-            tx.transaction_date,
-            tx.month_start,
-            tx.uk_tax_year,
-            tx.merchant_name,
-            tx.reference,
-            tx.payment_type,
-            tx.direction,
-            tx.amount_gbp,
-            tx.source_category,
+            rm.transaction_id,
+            rm.source_system,
+            rm.transaction_date,
+            rm.month_start,
+            rm.uk_tax_year,
+            rm.merchant_name,
+            rm.reference,
+            rm.payment_type,
+            rm.direction,
+            rm.amount_gbp,
+            rm.source_category,
+            rm.merchant_details,
+            rm.rule_category,
+            nullif(trim(coalesce(ov.category_override, '')), '') AS category_override,
+            coalesce(nullif(trim(coalesce(ov.category_override, '')), ''), rm.rule_category) AS category,
             CASE
-                WHEN tx.amount_gbp > 0
-                     AND (
-                         coalesce(r.category, 'uncategorised') = 'income'
-                         OR tx.payment_type IN ('DIRECT_CREDIT', 'NOSTRO_DEPOSIT')
-                         OR (tx.source_system = 'starling' AND tx.source_category = 'INCOME')
-                     )
-                    THEN 'income'
-                WHEN tx.source_system = 'amex'
-                     AND (
-                         lower(tx.source_category) LIKE '%fuel%'
-                         OR lower(tx.source_category) LIKE '%parking%'
-                     )
-                    THEN 'transport'
-                WHEN r.category IS NOT NULL
-                    THEN r.category
-                WHEN tx.source_system = 'amex' AND lower(tx.source_category) LIKE '%grocer%'
-                    THEN 'groceries'
-                WHEN tx.source_system = 'amex'
-                     AND (
-                         lower(tx.source_category) LIKE '%restaurant%'
-                         OR lower(tx.source_category) LIKE '%bars & caf%'
-                     )
-                    THEN 'dining'
-                WHEN tx.source_system = 'amex' AND lower(tx.source_category) LIKE 'travel-%'
-                    THEN 'transport'
-                ELSE 'uncategorised'
-            END AS category,
-            CASE
-                WHEN tx.amount_gbp < 0 THEN 'expense'
-                WHEN coalesce(r.category, 'uncategorised') = 'income'
-                     OR tx.payment_type IN ('DIRECT_CREDIT', 'NOSTRO_DEPOSIT')
-                     OR (tx.source_system = 'starling' AND tx.source_category = 'INCOME')
+                WHEN rm.amount_gbp < 0 THEN 'expense'
+                WHEN coalesce(nullif(trim(coalesce(ov.category_override, '')), ''), rm.matched_rule_category, 'uncategorised') = 'income'
+                     OR rm.payment_type IN ('DIRECT_CREDIT', 'NOSTRO_DEPOSIT')
+                     OR (rm.source_system = 'starling' AND rm.source_category = 'INCOME')
                     THEN 'income'
                 ELSE 'refund_or_credit'
-            END AS cashflow_type
-        FROM warehouse.silver.int_unified_transactions AS tx
-        LEFT JOIN combined_rules AS r
-            ON lower(tx.merchant_name) LIKE '%' || r.keyword || '%'
-            OR (
-                lower(tx.reference) LIKE '%' || r.keyword || '%'
-                AND r.keyword != 'paypal'
-            )
-        QUALIFY row_number() OVER (
-            PARTITION BY tx.transaction_id
-            ORDER BY
-                CASE WHEN r.keyword = 'paypal' THEN 9000 ELSE coalesce(r.priority, 9999) END ASC,
-                length(coalesce(r.keyword, '')) DESC
-        ) = 1
+            END AS cashflow_type,
+            coalesce(ov.note, '') AS note,
+            coalesce(ov.tags, '') AS tags,
+            coalesce(ov.exclude_from_budget, false) AS exclude_from_budget,
+            (
+                nullif(trim(coalesce(ov.category_override, '')), '') IS NOT NULL
+                OR coalesce(ov.note, '') != ''
+                OR coalesce(ov.tags, '') != ''
+                OR coalesce(ov.exclude_from_budget, false)
+            ) AS is_overridden
+        FROM rule_matched AS rm
+        LEFT JOIN oltp_tx_overrides AS ov
+            ON ov.transaction_id = rm.transaction_id
         """
     )
 
@@ -609,11 +684,11 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
                     month_start,
                     round(sum(CASE WHEN cashflow_type = 'income' THEN amount_gbp ELSE 0 END), 2) AS total_income_gbp,
                     round(
-                        abs(sum(CASE WHEN amount_gbp < 0 THEN amount_gbp ELSE 0 END))
-                        - sum(CASE WHEN cashflow_type = 'refund_or_credit' THEN amount_gbp ELSE 0 END),
+                        abs(sum(CASE WHEN amount_gbp < 0 AND NOT exclude_from_budget THEN amount_gbp ELSE 0 END))
+                        - sum(CASE WHEN cashflow_type = 'refund_or_credit' AND NOT exclude_from_budget THEN amount_gbp ELSE 0 END),
                         2
                     ) AS net_spending_gbp,
-                    round(sum(amount_gbp), 2) AS net_cashflow_gbp
+                    round(sum(CASE WHEN NOT exclude_from_budget THEN amount_gbp ELSE 0 END), 2) AS net_cashflow_gbp
                 FROM v_live_transactions
                 GROUP BY month_start
                 ORDER BY month_start
@@ -642,7 +717,7 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
                     round(abs(sum(amount_gbp)), 2) AS total_spend_gbp,
                     max(transaction_date) AS last_seen
                 FROM v_live_transactions
-                WHERE category = 'uncategorised' AND amount_gbp < 0
+                WHERE category = 'uncategorised' AND amount_gbp < 0 AND NOT exclude_from_budget
                 GROUP BY merchant_name, source_system
                 ORDER BY total_spend_gbp DESC
                 LIMIT 20
@@ -653,12 +728,17 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
             con.sql(
                 """
                 SELECT
+                    transaction_id,
                     transaction_date,
                     source_system,
                     merchant_name,
                     category,
                     cashflow_type,
-                    amount_gbp
+                    amount_gbp,
+                    note,
+                    tags,
+                    exclude_from_budget,
+                    is_overridden
                 FROM v_live_transactions
                 ORDER BY transaction_date DESC, transaction_id DESC
                 LIMIT 30
@@ -686,7 +766,7 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
                     category,
                     round(-1.0 * sum(amount_gbp), 2) AS net_spend_gbp
                 FROM v_live_transactions
-                WHERE cashflow_type != 'income'
+                WHERE cashflow_type != 'income' AND NOT exclude_from_budget
                 GROUP BY month_start, category
                 """
             )
@@ -799,6 +879,7 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
     }
     category_chart = {
         "labels": [r["label"] for r in budget_rows if r["ytd_gbp"] > 0],
+        "keys": [r["key"] for r in budget_rows if r["ytd_gbp"] > 0],
         "values": [r["ytd_gbp"] for r in budget_rows if r["ytd_gbp"] > 0],
     }
 
@@ -849,6 +930,8 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
         "snapshots": snapshots_raw[:30],
         "transfer_summary": transfer_summary,
         "source_counts": source_counts,
+        "available_months": sorted({r["month_start"][:7] for r in cashflow_rows}, reverse=True),
+        "all_categories": categories,
         "rule_categories": get_rule_categories(mode),
         "custom_rules": oltp.list_rules(mode),
         "charts": {
@@ -857,6 +940,231 @@ def get_dashboard_data(mode: str) -> dict[str, Any]:
             "category": category_chart,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Searchable Transactions Ledger & Per-Transaction Overrides (Spec 02)
+# ---------------------------------------------------------------------------
+
+
+def query_transactions(
+    mode: str,
+    q: str = "",
+    month: str = "",
+    source: str = "",
+    category: str = "",
+    status: str = "",
+    only_uncategorised: bool = False,
+    page: int = 1,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Query filtered, paginated live transactions from v_live_transactions (<50ms)."""
+    clean_q = (q or "").strip()
+    clean_month = (month or "").strip()
+    clean_source = (source or "").strip().lower()
+    clean_category = (category or "").strip().lower()
+    clean_status = (status or "").strip().lower()
+    if only_uncategorised and not clean_status:
+        clean_status = "uncategorised"
+
+    safe_limit = max(10, min(200, int(limit or 50)))
+    safe_page = max(1, int(page or 1))
+    offset = (safe_page - 1) * safe_limit
+
+    where_clauses: list[str] = []
+    params: list[Any] = []
+
+    if clean_q:
+        like_val = f"%{clean_q.lower()}%"
+        where_clauses.append(
+            "("
+            "lower(merchant_name) LIKE ? "
+            "OR lower(reference) LIKE ? "
+            "OR lower(merchant_details) LIKE ? "
+            "OR lower(note) LIKE ? "
+            "OR lower(tags) LIKE ? "
+            "OR lower(category) LIKE ?"
+            ")"
+        )
+        params.extend([like_val] * 6)
+
+    if clean_month and re.match(r"^\d{4}-\d{2}$", clean_month):
+        where_clauses.append("strftime(transaction_date, '%Y-%m') = ?")
+        params.append(clean_month)
+
+    if clean_source in ("starling", "amex"):
+        where_clauses.append("source_system = ?")
+        params.append(clean_source)
+
+    if clean_category:
+        where_clauses.append("category = ?")
+        params.append(clean_category)
+
+    if clean_status == "uncategorised":
+        where_clauses.append("category = 'uncategorised'")
+    elif clean_status == "overridden":
+        where_clauses.append("is_overridden = true")
+    elif clean_status == "excluded":
+        where_clauses.append("exclude_from_budget = true")
+
+    where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
+
+    con = _open_hybrid_session(mode)
+    try:
+        agg_row = con.execute(
+            f"""
+            SELECT
+                count(*) AS total_count,
+                round(coalesce(sum(CASE WHEN amount_gbp < 0 AND NOT exclude_from_budget THEN abs(amount_gbp) ELSE 0 END), 0), 2) AS active_outflow_gbp,
+                round(coalesce(sum(CASE WHEN cashflow_type = 'income' THEN amount_gbp ELSE 0 END), 0), 2) AS inflow_gbp
+            FROM v_live_transactions
+            {where_sql}
+            """,
+            params,
+        ).fetchone()
+        total_count = int(agg_row[0] or 0) if agg_row else 0
+        active_outflow_gbp = float(agg_row[1] or 0.0) if agg_row else 0.0
+        inflow_gbp = float(agg_row[2] or 0.0) if agg_row else 0.0
+
+        cur = con.execute(
+            f"""
+            SELECT
+                transaction_id,
+                transaction_date,
+                source_system,
+                merchant_name,
+                reference,
+                payment_type,
+                source_category,
+                merchant_details,
+                rule_category,
+                category_override,
+                category,
+                cashflow_type,
+                amount_gbp,
+                note,
+                tags,
+                exclude_from_budget,
+                is_overridden
+            FROM v_live_transactions
+            {where_sql}
+            ORDER BY transaction_date DESC, transaction_id DESC
+            LIMIT ? OFFSET ?
+            """,
+            [*params, safe_limit, offset],
+        )
+        cols = [d[0] for d in cur.description]
+        items: list[dict[str, Any]] = []
+        for row in cur.fetchall():
+            item: dict[str, Any] = {}
+            for k, v in zip(cols, row):
+                if isinstance(v, date):
+                    item[k] = v.isoformat()
+                elif hasattr(v, "__float__") and not isinstance(v, (int, float, bool)):
+                    item[k] = float(v)
+                else:
+                    item[k] = v
+            item["tag_list"] = [t for t in (item.get("tags") or "").split(",") if t]
+            items.append(item)
+    finally:
+        con.close()
+
+    shown_count = offset + len(items)
+    return {
+        "items": items,
+        "total_count": total_count,
+        "shown_count": shown_count,
+        "active_outflow_gbp": active_outflow_gbp,
+        "inflow_gbp": inflow_gbp,
+        "page": safe_page,
+        "limit": safe_limit,
+        "has_more": shown_count < total_count,
+        "next_page": safe_page + 1,
+        "filters": {
+            "q": clean_q,
+            "month": clean_month,
+            "source": clean_source,
+            "category": clean_category,
+            "status": clean_status,
+        },
+    }
+
+
+def get_transaction_detail(mode: str, transaction_id: str) -> dict[str, Any] | None:
+    """Fetch a single live transaction with rule & OLTP override metadata."""
+    tx_id = (transaction_id or "").strip()
+    if not tx_id:
+        return None
+    con = _open_hybrid_session(mode)
+    try:
+        cur = con.execute(
+            """
+            SELECT
+                transaction_id,
+                transaction_date,
+                source_system,
+                merchant_name,
+                reference,
+                payment_type,
+                direction,
+                source_category,
+                merchant_details,
+                rule_category,
+                category_override,
+                category,
+                cashflow_type,
+                amount_gbp,
+                note,
+                tags,
+                exclude_from_budget,
+                is_overridden
+            FROM v_live_transactions
+            WHERE transaction_id = ?
+            LIMIT 1
+            """,
+            [tx_id],
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        cols = [d[0] for d in cur.description]
+        item: dict[str, Any] = {}
+        for k, v in zip(cols, row):
+            if isinstance(v, date):
+                item[k] = v.isoformat()
+            elif hasattr(v, "__float__") and not isinstance(v, (int, float, bool)):
+                item[k] = float(v)
+            else:
+                item[k] = v
+        item["tag_list"] = [t for t in (item.get("tags") or "").split(",") if t]
+        item["suggested_keyword"] = item["merchant_name"].replace("PayPal · ", "").strip()[:24].lower()
+        return item
+    finally:
+        con.close()
+
+
+def save_transaction_override(
+    mode: str,
+    transaction_id: str,
+    category_override: str | None = None,
+    note: str = "",
+    tags: str = "",
+    exclude_from_budget: bool = False,
+) -> ActionResult:
+    ok, msg = oltp.upsert_tx_override(
+        mode=mode,
+        transaction_id=transaction_id,
+        category_override=category_override,
+        note=note,
+        tags=tags,
+        exclude_from_budget=exclude_from_budget,
+    )
+    return ActionResult(ok=ok, title=msg if ok else "Could not save override", detail="" if ok else msg)
+
+
+def clear_transaction_override(mode: str, transaction_id: str) -> ActionResult:
+    ok, msg = oltp.delete_tx_override(mode=mode, transaction_id=transaction_id)
+    return ActionResult(ok=ok, title=msg if ok else "Could not clear override", detail="" if ok else msg)
 
 
 # ---------------------------------------------------------------------------

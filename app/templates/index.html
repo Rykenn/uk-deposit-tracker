@@ -31,6 +31,8 @@
   x-init="init()"
   @refresh-goals.window="updateForecast(false)"
   @navigate-tab.window="setTab($event.detail)"
+  @filter-transactions-category.window="filterTransactionsByCategory($event.detail)"
+  @keydown.escape.window="txDrawerOpen = false"
   class="min-h-screen flex bg-canvas"
 >
   <!-- Mobile Drawer Backdrop -->
@@ -277,17 +279,23 @@
               </thead>
               <tbody class="divide-y divide-neutral-100">
                 {% for tx in recent_transactions[:10] %}
-                <tr class="hover:bg-neutral-50">
+                <tr
+                  hx-get="/partials/transactions/{{ tx.transaction_id }}"
+                  hx-target="#tx-drawer-body"
+                  hx-swap="innerHTML"
+                  @click="openTxDrawer()"
+                  class="cursor-pointer transition {{ 'bg-neutral-50/70 text-neutral-400 hover:bg-neutral-100/70' if tx.exclude_from_budget else 'hover:bg-neutral-50' }}"
+                >
                   <td class="py-2 pr-2 sm:pr-3 text-neutral-500 whitespace-nowrap">{{ tx.transaction_date }}</td>
                   <td class="py-2 pr-3 text-neutral-500 capitalize hidden sm:table-cell">{{ tx.source_system }}</td>
                   <td class="py-2 pr-2 sm:pr-3 font-medium text-ink">
-                    <div class="truncate max-w-[125px] sm:max-w-none" title="{{ tx.merchant_name }}">{{ tx.merchant_name }}</div>
+                    <div class="truncate max-w-[125px] sm:max-w-none {{ 'text-neutral-500 line-through' if tx.exclude_from_budget else '' }}" title="{{ tx.merchant_name }}">{{ tx.merchant_name }}</div>
                     <div class="sm:hidden text-[11px] font-normal {{ 'text-amber-700' if tx.category == 'uncategorised' else 'text-neutral-400' }}">{{ tx.category }}</div>
                   </td>
                   <td class="py-2 pr-3 hidden sm:table-cell whitespace-nowrap">
                     <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
                   </td>
-                  <td class="py-2 text-right font-medium whitespace-nowrap {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
+                  <td class="py-2 text-right font-medium whitespace-nowrap {{ 'text-neutral-400 line-through' if tx.exclude_from_budget else ('text-forest-700' if tx.amount_gbp >= 0 else 'text-ink') }}">
                     {{ tx.amount_gbp | gbp(2) }}
                   </td>
                 </tr>
@@ -299,14 +307,14 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- PAGE 2: TRANSACTIONS (Focused Ledger Header — Ready for Spec 02) -->
+      <!-- PAGE 2: SEARCHABLE TRANSACTIONS LEDGER (Spec 02)                 -->
       <!-- ================================================================ -->
       <section x-show="tab === 'transactions'" x-cloak class="space-y-5">
         <div class="flex flex-wrap items-end justify-between gap-3 pb-4 border-b border-neutral-200">
           <div>
             <h1 class="text-lg font-semibold tracking-tight text-ink">Transactions</h1>
             <p class="text-xs text-neutral-500 mt-0.5">
-              Unified Starling &amp; Amex active ledger ({{ total_active_tx.count }} transactions).
+              Search, filter, and override individual Starling &amp; Amex transactions ({{ total_active_tx.count }} active rows). Click any row to inspect or edit.
             </p>
           </div>
           <div class="flex items-center gap-4 text-xs tabular-nums">
@@ -321,45 +329,93 @@
           </div>
         </div>
 
-        <div class="bg-white border border-neutral-200 rounded-lg p-5">
-          <div class="flex items-baseline justify-between mb-3">
-            <h2 class="text-sm font-semibold text-ink">Latest 30 active transactions</h2>
-            <button type="button" @click="setTab('budgeting')" class="text-xs text-neutral-500 hover:text-ink">
-              Manage category rules →
+        <!-- Live HTMX Search & Filter Bar -->
+        <form
+          id="tx-filter-form"
+          hx-get="/partials/transactions"
+          hx-trigger="input changed delay:250ms from:#tx-search-input, change from:select, submit, refreshTransactions from:body"
+          hx-target="#transactions-table"
+          hx-swap="outerHTML"
+          @submit.prevent
+          class="bg-white border border-neutral-200 rounded-lg p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center"
+        >
+          <div class="lg:col-span-4 relative">
+            <input
+              id="tx-search-input"
+              type="search"
+              name="q"
+              placeholder="Search merchant, reference, note, or tag..."
+              class="w-full rounded-md bg-white border border-neutral-300 px-3 py-1.5 text-xs text-ink placeholder:text-neutral-400 focus:border-ink focus:outline-none"
+            />
+          </div>
+
+          <div class="lg:col-span-2">
+            <select
+              id="tx-month-filter"
+              name="month"
+              aria-label="Filter by month"
+              class="w-full rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
+            >
+              <option value="">All months</option>
+              {% for m in available_months %}
+              <option value="{{ m }}">{{ m }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="lg:col-span-2">
+            <select
+              id="tx-source-filter"
+              name="source"
+              aria-label="Filter by account"
+              class="w-full rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
+            >
+              <option value="">All accounts</option>
+              <option value="starling">Starling</option>
+              <option value="amex">Amex</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-2">
+            <select
+              id="tx-category-filter"
+              name="category"
+              aria-label="Filter by category"
+              class="w-full rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
+            >
+              <option value="">All categories</option>
+              {% for cat in all_categories %}
+              <option value="{{ cat.key }}">{{ cat.label }}</option>
+              {% endfor %}
+              <option value="income">Income</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-2 flex items-center gap-1.5">
+            <select
+              id="tx-status-filter"
+              name="status"
+              aria-label="Filter by status"
+              class="flex-1 min-w-0 rounded-md bg-white border border-neutral-300 px-2.5 py-1.5 text-xs text-ink focus:border-ink focus:outline-none"
+            >
+              <option value="">All statuses</option>
+              <option value="uncategorised">Uncategorised only</option>
+              <option value="overridden">Overridden</option>
+              <option value="excluded">Excluded</option>
+            </select>
+            <button
+              type="button"
+              @click="resetTxFilters()"
+              class="shrink-0 rounded-md border border-neutral-300 hover:border-ink bg-white text-neutral-600 hover:text-ink text-xs px-2.5 py-1.5 transition"
+              title="Clear all filters"
+            >
+              Reset
             </button>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs tabular-nums">
-              <thead class="text-neutral-500 border-b border-neutral-200">
-                <tr>
-                  <th class="py-2 pr-2 sm:pr-3 font-medium whitespace-nowrap">Date</th>
-                  <th class="py-2 pr-3 font-medium hidden sm:table-cell">Account</th>
-                  <th class="py-2 pr-2 sm:pr-3 font-medium">Merchant</th>
-                  <th class="py-2 pr-3 font-medium hidden sm:table-cell">Category</th>
-                  <th class="py-2 text-right font-medium whitespace-nowrap">Amount</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-neutral-100">
-                {% for tx in recent_transactions %}
-                <tr class="hover:bg-neutral-50">
-                  <td class="py-2 pr-2 sm:pr-3 text-neutral-500 whitespace-nowrap">{{ tx.transaction_date }}</td>
-                  <td class="py-2 pr-3 text-neutral-500 capitalize hidden sm:table-cell">{{ tx.source_system }}</td>
-                  <td class="py-2 pr-2 sm:pr-3 font-medium text-ink">
-                    <div class="truncate max-w-[125px] sm:max-w-none" title="{{ tx.merchant_name }}">{{ tx.merchant_name }}</div>
-                    <div class="sm:hidden text-[11px] font-normal {{ 'text-amber-700' if tx.category == 'uncategorised' else 'text-neutral-400' }}">{{ tx.category }}</div>
-                  </td>
-                  <td class="py-2 pr-3 hidden sm:table-cell whitespace-nowrap">
-                    <span class="{{ 'text-amber-700 font-medium' if tx.category == 'uncategorised' else 'text-neutral-600' }}">{{ tx.category }}</span>
-                  </td>
-                  <td class="py-2 text-right font-medium whitespace-nowrap {{ 'text-forest-700' if tx.amount_gbp >= 0 else 'text-ink' }}">
-                    {{ tx.amount_gbp | gbp(2) }}
-                  </td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        </form>
+
+        <!-- Paginated Transactions Table Partial -->
+        {% include "partials/transactions_table.html" %}
       </section>
 
       <!-- ================================================================ -->
@@ -706,6 +762,43 @@
       </section>
     </main>
   </div>
+
+  <!-- Right-Hand Transaction Detail Slide-Over Drawer (Spec 02) -->
+  <div
+    x-show="txDrawerOpen"
+    x-cloak
+    @click="txDrawerOpen = false"
+    class="fixed inset-0 z-40 bg-ink/30 backdrop-blur-[1px]"
+  ></div>
+  <aside
+    x-show="txDrawerOpen"
+    x-cloak
+    x-transition:enter="transition ease-out duration-150"
+    x-transition:enter-start="translate-x-full"
+    x-transition:enter-end="translate-x-0"
+    x-transition:leave="transition ease-in duration-100"
+    x-transition:leave-start="translate-x-0"
+    x-transition:leave-end="translate-x-full"
+    class="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-neutral-200 shadow-xl flex flex-col"
+    aria-label="Transaction details"
+  >
+    <div class="h-14 px-5 flex items-center justify-between border-b border-neutral-200 shrink-0">
+      <h2 class="text-sm font-semibold text-ink">Transaction details</h2>
+      <button
+        type="button"
+        @click="txDrawerOpen = false"
+        class="p-1.5 -mr-1.5 rounded-md text-neutral-400 hover:text-ink hover:bg-neutral-100 transition"
+        aria-label="Close transaction drawer"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+    <div id="tx-drawer-body" class="flex-1 overflow-y-auto p-5">
+      <div class="text-xs text-neutral-400">Loading transaction...</div>
+    </div>
+  </aside>
 </div>
 
 <script>
@@ -726,6 +819,7 @@
     return {
       tab: validTabs.includes(initialHash) ? initialHash : 'overview',
       mobileNavOpen: false,
+      txDrawerOpen: false,
       startingDeposit: initial.startingDeposit,
       startingNetWorth: initial.startingNetWorth,
       chartsData: initial.charts,
@@ -774,6 +868,30 @@
         if (name === 'goals') this.$nextTick(() => this.updateForecast());
       },
 
+      openTxDrawer() {
+        this.txDrawerOpen = true;
+      },
+
+      resetTxFilters() {
+        const form = document.getElementById('tx-filter-form');
+        if (!form) return;
+        form.reset();
+        if (window.htmx) htmx.trigger(form, 'submit');
+      },
+
+      filterTransactionsByCategory(catKey) {
+        const catSelect = document.getElementById('tx-category-filter');
+        const form = document.getElementById('tx-filter-form');
+        if (form) form.reset();
+        if (catSelect && catKey) {
+          catSelect.value = catKey;
+        }
+        this.setTab('transactions');
+        this.$nextTick(() => {
+          if (form && window.htmx) htmx.trigger(form, 'submit');
+        });
+      },
+
       fmtGbp(val) {
         const num = Number(val || 0);
         return '£' + Math.round(num).toLocaleString('en-GB');
@@ -811,7 +929,7 @@
           });
         }
 
-        // 2. Category Doughnut (click slice -> Budgeting)
+        // 2. Category Doughnut (click slice -> Transactions filtered to category)
         const catEl = document.getElementById('categoryChart');
         if (catEl) {
           new Chart(catEl, {
@@ -831,7 +949,13 @@
               cutout: '66%',
               onClick: (_evt, elements) => {
                 if (elements && elements.length > 0) {
-                  this.setTab('budgeting');
+                  const idx = elements[0].index;
+                  const keys = this.chartsData.category.keys || [];
+                  if (keys[idx]) {
+                    this.filterTransactionsByCategory(keys[idx]);
+                  } else {
+                    this.setTab('budgeting');
+                  }
                 }
               },
               plugins: { legend: { position: 'bottom', labels: { color: '#4B5563', font: { size: 11 }, boxWidth: 10 } } },

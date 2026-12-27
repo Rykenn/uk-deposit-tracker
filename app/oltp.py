@@ -177,6 +177,15 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             PRIMARY KEY (snapshot_date, account_name)
         );
 
+        CREATE TABLE IF NOT EXISTS app_tx_overrides (
+            transaction_id TEXT PRIMARY KEY,
+            category_override TEXT,
+            note TEXT NOT NULL DEFAULT '',
+            tags TEXT NOT NULL DEFAULT '',
+            exclude_from_budget INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS app_meta (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
@@ -543,6 +552,120 @@ def upsert_snapshot_trio(
         _bump_unsynced(conn, 1)
         conn.commit()
     return True, f"Saved live balances for {parsed_date} in SQLite OLTP"
+
+
+# ---------------------------------------------------------------------------
+# Per-Transaction Overrides CRUD (Instant OLTP write)
+# ---------------------------------------------------------------------------
+
+
+def _normalize_tags(raw_tags: str) -> str:
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for part in (raw_tags or "").split(","):
+        tag = re.sub(r"\s+", "-", part.strip().lower())
+        tag = re.sub(r"[^a-z0-9_-]", "", tag)[:32]
+        if tag and tag not in seen:
+            seen.add(tag)
+            cleaned.append(tag)
+    return ",".join(cleaned)
+
+
+def list_tx_overrides(mode: str) -> list[dict[str, Any]]:
+    with _connect(mode) as conn:
+        rows = conn.execute(
+            """
+            SELECT transaction_id, category_override, note, tags, exclude_from_budget, updated_at
+            FROM app_tx_overrides
+            ORDER BY updated_at DESC
+            """
+        ).fetchall()
+        return [
+            {
+                "transaction_id": r["transaction_id"],
+                "category_override": r["category_override"],
+                "note": r["note"] or "",
+                "tags": r["tags"] or "",
+                "exclude_from_budget": bool(r["exclude_from_budget"]),
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
+
+def get_tx_override(mode: str, transaction_id: str) -> dict[str, Any] | None:
+    tx_id = (transaction_id or "").strip()
+    if not tx_id:
+        return None
+    with _connect(mode) as conn:
+        r = conn.execute(
+            """
+            SELECT transaction_id, category_override, note, tags, exclude_from_budget, updated_at
+            FROM app_tx_overrides
+            WHERE transaction_id = ?
+            """,
+            (tx_id,),
+        ).fetchone()
+        if not r:
+            return None
+        return {
+            "transaction_id": r["transaction_id"],
+            "category_override": r["category_override"],
+            "note": r["note"] or "",
+            "tags": r["tags"] or "",
+            "exclude_from_budget": bool(r["exclude_from_budget"]),
+            "updated_at": r["updated_at"],
+        }
+
+
+def upsert_tx_override(
+    mode: str,
+    transaction_id: str,
+    category_override: str | None = None,
+    note: str = "",
+    tags: str = "",
+    exclude_from_budget: bool = False,
+) -> tuple[bool, str]:
+    tx_id = (transaction_id or "").strip()
+    if not tx_id:
+        return False, "Missing transaction_id."
+
+    clean_cat = (category_override or "").strip().lower() or None
+    if clean_cat is not None:
+        allowed = {c["key"] for c in list_categories(mode)} | {"income"}
+        if clean_cat not in allowed:
+            return False, f"Unknown category '{clean_cat}'."
+
+    clean_note = (note or "").strip()[:500]
+    clean_tags = _normalize_tags(tags)
+    excl = 1 if exclude_from_budget else 0
+
+    with _connect(mode) as conn:
+        if clean_cat is None and not clean_note and not clean_tags and not excl:
+            conn.execute("DELETE FROM app_tx_overrides WHERE transaction_id = ?", (tx_id,))
+            conn.commit()
+            return True, "Cleared empty transaction override."
+
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO app_tx_overrides
+            (transaction_id, category_override, note, tags, exclude_from_budget, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (tx_id, clean_cat, clean_note, clean_tags, excl, _utc_now()),
+        )
+        conn.commit()
+    return True, "Saved per-transaction override in SQLite OLTP."
+
+
+def delete_tx_override(mode: str, transaction_id: str) -> tuple[bool, str]:
+    tx_id = (transaction_id or "").strip()
+    if not tx_id:
+        return False, "Missing transaction_id."
+    with _connect(mode) as conn:
+        conn.execute("DELETE FROM app_tx_overrides WHERE transaction_id = ?", (tx_id,))
+        conn.commit()
+    return True, "Reset transaction to rule-based classification."
 
 
 # ---------------------------------------------------------------------------

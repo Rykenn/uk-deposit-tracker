@@ -49,6 +49,7 @@ def dashboard_home(request: Request, data_mode: str | None = Cookie(default=None
     if not services.DUCKDB_PATH.exists():
         services.run_dbt_pipeline(mode=mode, run_tests=False)
     ctx = services.get_dashboard_data(mode)
+    ctx["tx_ledger"] = services.query_transactions(mode, limit=50)
     ctx["request"] = request
     ctx["status"] = None
     return templates.TemplateResponse(request=request, name="index.html", context=ctx)
@@ -124,6 +125,131 @@ def partial_sync_badge(request: Request, data_mode: str | None = Cookie(default=
         name="partials/sync_badge.html",
         context={"request": request, "unsynced_changes": services.oltp.get_unsynced_change_count(mode)},
     )
+
+
+@app.get("/partials/budget", response_class=HTMLResponse)
+def partial_budget(request: Request, data_mode: str | None = Cookie(default=None)):
+    mode = _resolve_mode(data_mode)
+    ctx = services.get_dashboard_data(mode)
+    ctx["request"] = request
+    return templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
+
+
+# ---------------------------------------------------------------------------
+# Searchable Transactions Ledger & Per-Transaction Overrides (Spec 02)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/partials/transactions", response_class=HTMLResponse)
+def partial_transactions(
+    request: Request,
+    q: str = "",
+    month: str = "",
+    source: str = "",
+    category: str = "",
+    status: str = "",
+    only_uncategorised: bool = False,
+    page: int = 1,
+    limit: int = 50,
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    tx_ledger = services.query_transactions(
+        mode=mode,
+        q=q,
+        month=month,
+        source=source,
+        category=category,
+        status=status,
+        only_uncategorised=only_uncategorised,
+        page=page,
+        limit=limit,
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/transactions_table.html",
+        context={"request": request, "tx_ledger": tx_ledger},
+    )
+
+
+@app.get("/partials/transactions/{tx_id}", response_class=HTMLResponse)
+def partial_transaction_detail(
+    request: Request,
+    tx_id: str,
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    tx = services.get_transaction_detail(mode, tx_id)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/transaction_drawer.html",
+        context={
+            "request": request,
+            "tx": tx,
+            "rule_categories": services.get_rule_categories(mode),
+            "drawer_notice": None,
+        },
+        status_code=200 if tx else 404,
+    )
+
+
+@app.post("/transactions/{tx_id}/override", response_class=HTMLResponse)
+def save_transaction_override_route(
+    request: Request,
+    tx_id: str,
+    category_override: str = Form(""),
+    note: str = Form(""),
+    tags: str = Form(""),
+    exclude_from_budget: str | None = Form(None),
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.save_transaction_override(
+        mode=mode,
+        transaction_id=tx_id,
+        category_override=category_override,
+        note=note,
+        tags=tags,
+        exclude_from_budget=exclude_from_budget is not None,
+    )
+    tx = services.get_transaction_detail(mode, tx_id)
+    resp = templates.TemplateResponse(
+        request=request,
+        name="partials/transaction_drawer.html",
+        context={
+            "request": request,
+            "tx": tx,
+            "rule_categories": services.get_rule_categories(mode),
+            "drawer_notice": res.title if res.ok else f"Error: {res.detail}",
+        },
+    )
+    if res.ok:
+        resp.headers["HX-Trigger"] = "refreshTransactions, refreshKpis, refreshBudget"
+    return resp
+
+
+@app.post("/transactions/{tx_id}/override/clear", response_class=HTMLResponse)
+def clear_transaction_override_route(
+    request: Request,
+    tx_id: str,
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.clear_transaction_override(mode=mode, transaction_id=tx_id)
+    tx = services.get_transaction_detail(mode, tx_id)
+    resp = templates.TemplateResponse(
+        request=request,
+        name="partials/transaction_drawer.html",
+        context={
+            "request": request,
+            "tx": tx,
+            "rule_categories": services.get_rule_categories(mode),
+            "drawer_notice": res.title if res.ok else f"Error: {res.detail}",
+        },
+    )
+    if res.ok:
+        resp.headers["HX-Trigger"] = "refreshTransactions, refreshKpis, refreshBudget"
+    return resp
 
 
 @app.get("/partials/goals", response_class=HTMLResponse)
@@ -334,16 +460,34 @@ def add_rule_route(
     keyword: str = Form(...),
     category: str = Form(...),
     priority: int = Form(5),
+    from_drawer: str | None = Form(None),
+    tx_id: str | None = Form(None),
     data_mode: str | None = Cookie(default=None),
 ):
     mode = _resolve_mode(data_mode)
     res = services.add_category_rule(mode=mode, keyword=keyword, category=category, priority=priority)
+    if from_drawer and tx_id:
+        tx = services.get_transaction_detail(mode, tx_id)
+        resp = templates.TemplateResponse(
+            request=request,
+            name="partials/transaction_drawer.html",
+            context={
+                "request": request,
+                "tx": tx,
+                "rule_categories": services.get_rule_categories(mode),
+                "drawer_notice": res.title if res.ok else f"Error: {res.detail}",
+            },
+        )
+        if res.ok:
+            resp.headers["HX-Trigger"] = "refreshTransactions, refreshKpis, refreshBudget"
+        return resp
+
     ctx = services.get_dashboard_data(mode)
     ctx["request"] = request
     ctx["budget_notice"] = res.title if res.ok else f"Error: {res.detail}"
     resp = templates.TemplateResponse(request=request, name="partials/budget_panel.html", context=ctx)
     if res.ok:
-        resp.headers["HX-Trigger"] = "refreshKpis"
+        resp.headers["HX-Trigger"] = "refreshKpis, refreshTransactions"
     return resp
 
 
