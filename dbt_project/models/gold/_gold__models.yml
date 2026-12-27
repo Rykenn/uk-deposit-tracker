@@ -94,3 +94,67 @@ models:
       - name: total_net_worth_gbp
         tests:
           - not_null
+
+  - name: mrt_recurring_bills
+    description: "Detected recurring monthly and weekly bills & subscriptions using DuckDB window functions, with next expected charge date and price-creep detection."
+    columns:
+      - name: recurring_bill_id
+        tests:
+          - unique
+          - not_null
+      - name: merchant_name
+        tests:
+          - not_null
+      - name: source_system
+        tests:
+          - not_null
+      - name: cadence
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - monthly
+                  - weekly
+      - name: estimated_monthly_cost_gbp
+        tests:
+          - not_null
+      - name: estimated_annual_cost_gbp
+        tests:
+          - not_null
+      - name: has_price_increase
+        tests:
+          - not_null
+
+  - name: mrt_spending_alerts
+    description: "Deterministic SQL-generated spending insights covering category spikes, possible duplicates, recurring price creep, and UK 5 April ISA tax-year countdown."
+    columns:
+      - name: alert_id
+        tests:
+          - unique
+          - not_null
+      - name: alert_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - category_spike
+                  - possible_duplicate
+                  - price_creep
+                  - isa_tax_year_countdown
+      - name: severity
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - info
+                  - warning
+                  - high
+      - name: title
+        tests:
+          - not_null
+      - name: reference_date
+        tests:
+          - not_null

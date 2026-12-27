@@ -52,7 +52,7 @@ Two of Mint's most loved analytical features — **Recurring Bills & Subscriptio
 
 ## 3. Acceptance Criteria & Test Plan
 
-- [ ] `dbt run` builds `gold.mrt_recurring_bills` and `gold.mrt_spending_alerts` cleanly in `<1s` on both Demo and Private datasets.
-- [ ] All existing 83 dbt tests + new schema/singular tests pass with 0 warnings in both Demo and Private modes.
-- [ ] Demo data reliably detects recurring subscriptions/bills (`PUREGYM`, `SPOTIFY`, `NETFLIX`, `OPENRENT`, `COUNCIL TAX`, `HYPEROPTIC`, `VOXI`) and produces at least the `isa_tax_year_countdown` alert.
-- [ ] Recurring tab and Overview insights strip render cleanly with zero console errors and pass `scripts/ci_smoke_test.py`.
+- [x] `dbt run` builds `gold.mrt_recurring_bills` and `gold.mrt_spending_alerts` cleanly in `<1s` on both Demo and Private datasets.
+- [x] All existing 83 dbt tests + new schema/singular tests pass with 0 warnings in both Demo and Private modes.
+- [x] Demo data reliably detects recurring subscriptions/bills (`PUREGYM`, `SPOTIFY`, `NETFLIX`, `OPENRENT`, `COUNCIL TAX`, `HYPEROPTIC`, `VOXI`) and produces at least the `isa_tax_year_countdown` alert.
+- [x] Recurring tab and Overview insights strip render cleanly with zero console errors and pass `scripts/ci_smoke_test.py`.

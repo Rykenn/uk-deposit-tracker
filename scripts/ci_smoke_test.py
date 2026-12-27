@@ -199,9 +199,21 @@ def verify_oltp_and_hybrid_overlay() -> None:
     assert abs(june_transport["available_gbp"] - (june_transport["carry_in_gbp"] + june_transport["budget_gbp"])) < 0.01
     services.save_budgets("demo", demo_budgets, rollover_flags={"transport": False})
 
+    # Verify Spec 04: Recurring bills & spending alerts Gold marts in serving layer
+    rec_merchants = [str(b["merchant_name"]).upper() for b in data["recurring_bills"]]
+    for expected in ("PUREGYM", "SPOTIFY", "NETFLIX", "OPENRENT", "COUNCIL TAX", "HYPEROPTIC", "VOXI"):
+        assert any(expected in m for m in rec_merchants), (
+            f"Expected recurring bill matching '{expected}', got: {rec_merchants}"
+        )
+    assert data["recurring_summary"]["committed_monthly_gbp"] > 0
+    assert data["recurring_summary"]["annualized_total_gbp"] >= data["recurring_summary"]["committed_monthly_gbp"]
+    alert_types = {a["alert_type"] for a in data["spending_alerts"]}
+    assert "isa_tax_year_countdown" in alert_types, f"Expected isa_tax_year_countdown in {alert_types}"
+
     print(
-        f"[OK] Hybrid OLAP+OLTP, Spec 02 overrides & Spec 03 rollover verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
-        f"net worth: £{data['current_net_worth_gbp']:,.2f}, ledger: {ledger['total_count']} tx)"
+        f"[OK] Hybrid OLAP+OLTP, Specs 02-04 verified (demo deposit: £{data['current_deposit_gbp']:,.2f}, "
+        f"net worth: £{data['current_net_worth_gbp']:,.2f}, ledger: {ledger['total_count']} tx, "
+        f"recurring: {len(data['recurring_bills'])}, alerts: {len(data['spending_alerts'])})"
     )
 
 
@@ -235,8 +247,9 @@ def verify_http_endpoints(port: int = 8771) -> None:
                     assert "mobileNavOpen" in body
                     assert "txDrawerOpen" in body
                     assert 'id="tx-filter-form"' in body
-                    for tab in ("overview", "transactions", "budgeting", "goals", "data"):
+                    for tab in ("overview", "transactions", "budgeting", "recurring", "goals", "data"):
                         assert f"setTab('{tab}')" in body
+                    assert body.count('id="overview-insights-strip"') == 1
                     assert body.count('id="oltp-sync-badge"') == 1
                 if route == "/partials/transactions":
                     assert 'id="transactions-table"' in body
