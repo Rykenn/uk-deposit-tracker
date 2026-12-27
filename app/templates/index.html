@@ -6,7 +6,8 @@
   "startingDeposit": current_deposit_gbp,
   "startingNetWorth": current_net_worth_gbp,
   "defaultMonthly": default_monthly_savings,
-  "charts": charts
+  "charts": charts,
+  "recurringBills": recurring_bills
 } | tojson }}
 </script>
 
@@ -106,6 +107,24 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
           </svg>
           <span>Budgeting</span>
+        </button>
+
+        <button
+          type="button"
+          @click="setTab('recurring')"
+          :class="tab === 'recurring' ? 'bg-neutral-100 text-ink font-medium' : 'text-neutral-600 hover:bg-neutral-50 hover:text-ink'"
+          class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs transition relative"
+        >
+          <span x-show="tab === 'recurring'" class="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-forest-700"></span>
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Recurring</span>
+          </span>
+          {% if recurring_summary.price_increases_count > 0 %}
+          <span class="rounded-full bg-amber-100 text-amber-800 px-1.5 py-0.25 text-[10px] font-medium tabular-nums">{{ recurring_summary.price_increases_count }}</span>
+          {% endif %}
         </button>
 
         <button
@@ -252,6 +271,55 @@
             </button>
           </div>
         </div>
+
+        <!-- Quiet Editorial Insights Strip (Spec 04) -->
+        {% if spending_alerts %}
+        <div
+          id="overview-insights-strip"
+          x-show="!insightsDismissed"
+          x-cloak
+          class="bg-white border border-neutral-200 rounded-lg px-5 py-3 space-y-2"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-neutral-500">Insights</span>
+              <span class="text-[11px] text-neutral-400 tabular-nums">{{ spending_alerts | length }}</span>
+            </div>
+            <div class="flex items-center gap-3 text-[11px]">
+              <button
+                type="button"
+                @click="setTab('recurring')"
+                class="text-neutral-500 hover:text-ink transition"
+              >
+                Recurring &amp; alerts →
+              </button>
+              <button
+                type="button"
+                @click="insightsDismissed = true"
+                class="text-neutral-400 hover:text-ink transition"
+                aria-label="Dismiss insights"
+                title="Dismiss for this session"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+          <div class="divide-y divide-neutral-100">
+            {% for alert in spending_alerts[:3] %}
+            <div class="py-1.5 flex flex-wrap items-baseline justify-between gap-2 text-xs">
+              <div class="flex items-baseline gap-2 min-w-0">
+                <span
+                  class="inline-block w-1.5 h-1.5 rounded-full shrink-0 translate-y-[-1px] {{ 'bg-red-600' if alert.severity == 'high' else ('bg-amber-600' if alert.severity == 'warning' else 'bg-forest-700') }}"
+                ></span>
+                <span class="font-medium text-ink">{{ alert.title }}</span>
+                <span class="text-neutral-500">{{ alert.detail }}</span>
+              </div>
+              <span class="text-[11px] text-neutral-400 tabular-nums shrink-0">{{ alert.reference_date }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div class="lg:col-span-2 bg-white border border-neutral-200 rounded-lg p-5">
@@ -497,6 +565,166 @@
         </div>
 
         {% include "partials/budget_panel.html" %}
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- PAGE 4: RECURRING BILLS & SPENDING ALERTS (Spec 04)              -->
+      <!-- ================================================================ -->
+      <section x-show="tab === 'recurring'" x-cloak class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3 pb-4 border-b border-neutral-200">
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-ink">Recurring Bills &amp; Alerts</h1>
+            <p class="text-xs text-neutral-500 mt-0.5">
+              Automatically detected subscriptions, fixed bills, price creep, and UK tax-year insights powered by dbt Gold marts.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-5 text-xs tabular-nums">
+            <div>
+              <div class="text-[11px] text-neutral-400">Committed burn</div>
+              <div class="font-semibold text-ink">{{ recurring_summary.committed_monthly_gbp | gbp(0) }}/mo</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-neutral-400">Est. discretionary income</div>
+              <div class="font-semibold {{ 'text-forest-700' if recurring_summary.discretionary_monthly_gbp >= 0 else 'text-red-700' }}">
+                {{ recurring_summary.discretionary_monthly_gbp | gbp(0) }}/mo
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 Summary KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+          <div class="bg-white border border-neutral-200 rounded-lg p-4">
+            <div class="text-[11px] text-neutral-500">Committed monthly bills</div>
+            <div class="text-xl font-semibold text-ink mt-1">{{ recurring_summary.committed_monthly_gbp | gbp(2) }}</div>
+            <div class="text-[11px] text-neutral-400 mt-0.5">vs {{ recurring_summary.avg_monthly_income_gbp | gbp(0) }}/mo avg income</div>
+          </div>
+          <div class="bg-white border border-neutral-200 rounded-lg p-4">
+            <div class="text-[11px] text-neutral-500">Annualized total</div>
+            <div class="text-xl font-semibold text-ink mt-1">{{ recurring_summary.annualized_total_gbp | gbp(0) }}</div>
+            <div class="text-[11px] text-neutral-400 mt-0.5">Projected 12-month cost</div>
+          </div>
+          <div class="bg-white border border-neutral-200 rounded-lg p-4">
+            <div class="text-[11px] text-neutral-500">Active recurring merchants</div>
+            <div class="text-xl font-semibold text-ink mt-1">{{ recurring_summary.active_count }}</div>
+            <div class="text-[11px] text-neutral-400 mt-0.5">Monthly &amp; weekly commitments</div>
+          </div>
+          <div class="bg-white border border-neutral-200 rounded-lg p-4">
+            <div class="text-[11px] text-neutral-500">Price increases flagged</div>
+            <div class="text-xl font-semibold mt-1 {{ 'text-amber-700' if recurring_summary.price_increases_count > 0 else 'text-forest-700' }}">
+              {{ recurring_summary.price_increases_count }}
+            </div>
+            <div class="text-[11px] text-neutral-400 mt-0.5">
+              {{ 'Latest bill higher than prior' if recurring_summary.price_increases_count > 0 else 'No price creep detected' }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Sortable Recurring Commitments Table -->
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-semibold text-ink">Detected recurring commitments</h2>
+              <p class="text-xs text-neutral-500">Click any column header to sort, or click a merchant to inspect its transactions.</p>
+            </div>
+          </div>
+          {% if recurring_bills %}
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs tabular-nums">
+              <thead class="text-neutral-500 border-b border-neutral-200 select-none">
+                <tr>
+                  <th class="py-2 pr-3 font-medium">
+                    <button type="button" @click="sortRecurring('merchant_name')" class="hover:text-ink transition inline-flex items-center gap-1">
+                      Merchant <span x-show="recSort.key === 'merchant_name'" x-text="recSort.asc ? '↑' : '↓'"></span>
+                    </button>
+                  </th>
+                  <th class="py-2 pr-3 font-medium hidden sm:table-cell">Category</th>
+                  <th class="py-2 pr-3 font-medium">
+                    <button type="button" @click="sortRecurring('cadence')" class="hover:text-ink transition inline-flex items-center gap-1">
+                      Cadence <span x-show="recSort.key === 'cadence'" x-text="recSort.asc ? '↑' : '↓'"></span>
+                    </button>
+                  </th>
+                  <th class="py-2 pr-3 font-medium text-right">
+                    <button type="button" @click="sortRecurring('estimated_monthly_cost_gbp')" class="hover:text-ink transition inline-flex items-center gap-1">
+                      Monthly <span x-show="recSort.key === 'estimated_monthly_cost_gbp'" x-text="recSort.asc ? '↑' : '↓'"></span>
+                    </button>
+                  </th>
+                  <th class="py-2 pr-3 font-medium text-right hidden md:table-cell">
+                    <button type="button" @click="sortRecurring('estimated_annual_cost_gbp')" class="hover:text-ink transition inline-flex items-center gap-1">
+                      Annual <span x-show="recSort.key === 'estimated_annual_cost_gbp'" x-text="recSort.asc ? '↑' : '↓'"></span>
+                    </button>
+                  </th>
+                  <th class="py-2 font-medium text-right whitespace-nowrap">
+                    <button type="button" @click="sortRecurring('next_expected_date')" class="hover:text-ink transition inline-flex items-center gap-1">
+                      Next expected <span x-show="recSort.key === 'next_expected_date'" x-text="recSort.asc ? '↑' : '↓'"></span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100">
+                <template x-for="bill in sortedRecurringBills()" :key="bill.recurring_bill_id">
+                  <tr class="hover:bg-neutral-50 transition">
+                    <td class="py-2.5 pr-3">
+                      <button
+                        type="button"
+                        @click="searchTransactionsForMerchant(bill.merchant_name)"
+                        class="font-medium text-ink hover:text-forest-700 hover:underline text-left"
+                        x-text="bill.merchant_name"
+                      ></button>
+                      <div class="text-[11px] text-neutral-400">
+                        <span class="capitalize" x-text="bill.source_system"></span> · <span x-text="bill.occurrence_count + ' charges'"></span>
+                        <template x-if="bill.has_price_increase">
+                          <span class="ml-1.5 inline-flex items-center rounded bg-amber-50 border border-amber-200 px-1.5 py-0.25 text-[10px] font-medium text-amber-800" x-text="'+£' + Number(bill.price_change_gbp).toFixed(2) + ' price rise'"></span>
+                        </template>
+                      </div>
+                    </td>
+                    <td class="py-2.5 pr-3 text-neutral-600 hidden sm:table-cell" x-text="bill.category"></td>
+                    <td class="py-2.5 pr-3 capitalize text-neutral-600" x-text="bill.cadence"></td>
+                    <td class="py-2.5 pr-3 text-right font-semibold text-ink whitespace-nowrap" x-text="'£' + Number(bill.estimated_monthly_cost_gbp).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></td>
+                    <td class="py-2.5 pr-3 text-right text-neutral-600 hidden md:table-cell whitespace-nowrap" x-text="'£' + Math.round(Number(bill.estimated_annual_cost_gbp)).toLocaleString('en-GB')"></td>
+                    <td class="py-2.5 text-right text-neutral-500 whitespace-nowrap" x-text="bill.next_expected_date"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="py-8 text-center text-xs text-neutral-400">
+            No recurring bills detected yet. Sync at least 3 months of transactions and rebuild dbt.
+          </div>
+          {% endif %}
+        </div>
+
+        <!-- All Spending Alerts & Insights -->
+        <div class="bg-white border border-neutral-200 rounded-lg p-5">
+          <div class="mb-3">
+            <h2 class="text-sm font-semibold text-ink">Active spending alerts &amp; insights</h2>
+            <p class="text-xs text-neutral-500">Generated deterministically in SQL from <code>gold.mrt_spending_alerts</code>.</p>
+          </div>
+          {% if spending_alerts %}
+          <div class="divide-y divide-neutral-100">
+            {% for alert in spending_alerts %}
+            <div class="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <span
+                  class="mt-1 inline-block w-2 h-2 rounded-full shrink-0 {{ 'bg-red-600' if alert.severity == 'high' else ('bg-amber-600' if alert.severity == 'warning' else 'bg-forest-700') }}"
+                ></span>
+                <div>
+                  <div class="font-medium text-ink">{{ alert.title }}</div>
+                  <div class="text-neutral-500 mt-0.5">{{ alert.detail }}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 text-[11px] tabular-nums">
+                <span class="rounded bg-neutral-100 px-2 py-0.5 text-neutral-600">{{ alert.alert_type | replace('_', ' ') }}</span>
+                <span class="text-neutral-400">{{ alert.reference_date }}</span>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="py-6 text-center text-xs text-neutral-400">No spending alerts flagged.</div>
+          {% endif %}
+        </div>
       </section>
 
       <!-- ================================================================ -->
@@ -860,7 +1088,7 @@
       charts: { cashflow: { labels: [], income: [], spending: [], net: [] }, category: { labels: [], values: [] }, net_worth: { labels: [], deposit: [], investments: [], total: [] } }
     };
 
-    const validTabs = ['overview', 'transactions', 'budgeting', 'goals', 'data'];
+    const validTabs = ['overview', 'transactions', 'budgeting', 'recurring', 'goals', 'data'];
     const initialHash = window.location.hash.replace('#', '');
     let forecastChartInstance = null;
     let overviewChartsReady = false;
@@ -869,6 +1097,9 @@
       tab: validTabs.includes(initialHash) ? initialHash : 'overview',
       mobileNavOpen: false,
       txDrawerOpen: false,
+      insightsDismissed: false,
+      recurringBills: initial.recurringBills || [],
+      recSort: { key: 'estimated_monthly_cost_gbp', asc: false },
       startingDeposit: initial.startingDeposit,
       startingNetWorth: initial.startingNetWorth,
       chartsData: initial.charts,
@@ -944,6 +1175,41 @@
         this.setTab('transactions');
         this.$nextTick(() => {
           if (form && window.htmx) htmx.trigger(form, 'submit');
+        });
+      },
+
+      searchTransactionsForMerchant(merchantName) {
+        const form = document.getElementById('tx-filter-form');
+        const qInput = document.getElementById('tx-search-input');
+        if (form) form.reset();
+        if (qInput && merchantName) {
+          qInput.value = merchantName;
+        }
+        this.setTab('transactions');
+        this.$nextTick(() => {
+          if (form && window.htmx) htmx.trigger(form, 'submit');
+        });
+      },
+
+      sortRecurring(key) {
+        if (this.recSort.key === key) {
+          this.recSort.asc = !this.recSort.asc;
+        } else {
+          this.recSort.key = key;
+          this.recSort.asc = (key === 'merchant_name' || key === 'cadence' || key === 'next_expected_date');
+        }
+      },
+
+      sortedRecurringBills() {
+        const k = this.recSort.key;
+        const dir = this.recSort.asc ? 1 : -1;
+        return [...this.recurringBills].sort((a, b) => {
+          const av = a[k];
+          const bv = b[k];
+          if (typeof av === 'number' && typeof bv === 'number') {
+            return (av - bv) * dir;
+          }
+          return String(av || '').localeCompare(String(bv || '')) * dir;
         });
       },
 

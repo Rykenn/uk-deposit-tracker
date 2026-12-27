@@ -971,6 +971,46 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
                 """
             )
         )
+        gold_tables = {
+            row[0]
+            for row in con.execute(
+                """
+                SELECT table_name
+                FROM information_schema.tables
+                WHERE table_catalog = 'warehouse'
+                  AND table_schema = 'gold'
+                """
+            ).fetchall()
+        }
+        recurring_bills = (
+            _rows_as_dicts(
+                con.sql(
+                    """
+                    SELECT *
+                    FROM warehouse.gold.mrt_recurring_bills
+                    ORDER BY estimated_monthly_cost_gbp DESC, merchant_name ASC
+                    """
+                )
+            )
+            if "mrt_recurring_bills" in gold_tables
+            else []
+        )
+        spending_alerts = (
+            _rows_as_dicts(
+                con.sql(
+                    """
+                    SELECT *
+                    FROM warehouse.gold.mrt_spending_alerts
+                    ORDER BY
+                        CASE severity WHEN 'high' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END ASC,
+                        reference_date DESC,
+                        alert_id ASC
+                    """
+                )
+            )
+            if "mrt_spending_alerts" in gold_tables
+            else []
+        )
     finally:
         con.close()
 
@@ -998,6 +1038,20 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
     ytd_spending = round(sum(float(r.get("net_spending_gbp") or 0) for r in cashflow_rows), 2)
     ytd_net = round(sum(float(r.get("net_cashflow_gbp") or 0) for r in cashflow_rows), 2)
     ytd_savings_rate = round((ytd_net / ytd_income) * 100.0, 1) if ytd_income > 0 else 0.0
+
+    # Spec 04: Recurring bills summary (Committed Monthly Burn vs Truly Discretionary Income)
+    avg_monthly_income = round(ytd_income / max(1, len(cashflow_rows)), 2)
+    committed_monthly = round(sum(float(r.get("estimated_monthly_cost_gbp") or 0.0) for r in recurring_bills), 2)
+    annualized_recurring = round(sum(float(r.get("estimated_annual_cost_gbp") or 0.0) for r in recurring_bills), 2)
+    price_increases_count = sum(1 for r in recurring_bills if bool(r.get("has_price_increase")))
+    recurring_summary = {
+        "committed_monthly_gbp": committed_monthly,
+        "annualized_total_gbp": annualized_recurring,
+        "active_count": len(recurring_bills),
+        "price_increases_count": price_increases_count,
+        "avg_monthly_income_gbp": avg_monthly_income,
+        "discretionary_monthly_gbp": round(avg_monthly_income - committed_monthly, 2),
+    }
 
     # Dynamic category budget rows with Spec 03 rollover & monthly pacing
     all_months_ym = sorted({r["month_start"][:7] for r in cashflow_rows})
@@ -1083,6 +1137,9 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
         "budget_rows": budget_rows,
         "budget_totals": budget_totals,
         "budget_pacing": budget_pacing,
+        "recurring_bills": recurring_bills,
+        "recurring_summary": recurring_summary,
+        "spending_alerts": spending_alerts,
         "uncategorised_merchants": uncategorised_merchants,
         "recent_transactions": recent_transactions,
         "snapshots": snapshots_raw[:30],
