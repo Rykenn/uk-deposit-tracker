@@ -515,6 +515,51 @@ def delete_category_rule(mode: str, keyword: str) -> ActionResult:
     return ActionResult(ok=ok, title=msg, duration_s=round(time.perf_counter() - t0, 4))
 
 
+def list_accounts(mode: str, include_archived: bool = False) -> list[dict[str, Any]]:
+    return oltp.list_accounts(mode, include_archived=include_archived)
+
+
+def add_account(
+    mode: str,
+    display_name: str,
+    account_type: str,
+    asset_class: str = "asset",
+    is_house_deposit_eligible: bool = False,
+) -> ActionResult:
+    ok, msg = oltp.add_account(
+        mode=mode,
+        display_name=display_name,
+        account_type=account_type,
+        asset_class=asset_class,
+        is_house_deposit_eligible=is_house_deposit_eligible,
+    )
+    return ActionResult(ok=ok, title=msg)
+
+
+def set_account_active(mode: str, account_name: str, is_active: bool) -> ActionResult:
+    ok, msg = oltp.set_account_active(mode=mode, account_name=account_name, is_active=is_active)
+    return ActionResult(ok=ok, title=msg)
+
+
+def upsert_dynamic_snapshots(
+    mode: str,
+    snapshot_date: str,
+    balances_by_account: dict[str, float],
+) -> ActionResult:
+    t0 = time.perf_counter()
+    ok, msg = oltp.upsert_snapshot_balances(
+        mode=mode,
+        snapshot_date=snapshot_date,
+        balances_by_account=balances_by_account,
+    )
+    return ActionResult(
+        ok=ok,
+        title=msg,
+        detail="Live KPIs updated via OLTP overlay. Run Batch ELT anytime to materialize into the dbt warehouse." if ok else "",
+        duration_s=round(time.perf_counter() - t0, 4),
+    )
+
+
 def upsert_account_snapshot(
     mode: str,
     snapshot_date: str,
@@ -522,19 +567,14 @@ def upsert_account_snapshot(
     t212_cash_isa: float,
     t212_stocks_isa: float,
 ) -> ActionResult:
-    t0 = time.perf_counter()
-    ok, msg = oltp.upsert_snapshot_trio(
+    return upsert_dynamic_snapshots(
         mode=mode,
         snapshot_date=snapshot_date,
-        tembo_lisa=tembo_lisa,
-        t212_cash_isa=t212_cash_isa,
-        t212_stocks_isa=t212_stocks_isa,
-    )
-    return ActionResult(
-        ok=ok,
-        title=msg,
-        detail="Live KPIs updated via OLTP overlay. Run Batch ELT anytime to materialize into the dbt warehouse.",
-        duration_s=round(time.perf_counter() - t0, 4),
+        balances_by_account={
+            "tembo_lisa": tembo_lisa,
+            "t212_cash_isa": t212_cash_isa,
+            "t212_stocks_isa": t212_stocks_isa,
+        },
     )
 
 
@@ -587,6 +627,7 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
             snapshot_date DATE,
             account_name VARCHAR,
             account_type VARCHAR,
+            asset_class VARCHAR,
             is_house_deposit_eligible BOOLEAN,
             balance_gbp DECIMAL(12, 2)
         )
@@ -595,12 +636,13 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
     snaps = oltp.list_snapshots(mode)
     if snaps:
         con.executemany(
-            "INSERT INTO oltp_snapshots VALUES (CAST(? AS DATE), ?, ?, ?, CAST(? AS DECIMAL(12, 2)))",
+            "INSERT INTO oltp_snapshots VALUES (CAST(? AS DATE), ?, ?, ?, ?, CAST(? AS DECIMAL(12, 2)))",
             [
                 (
                     s["snapshot_date"],
                     s["account_name"],
                     s["account_type"],
+                    s.get("asset_class") or "asset",
                     bool(s["is_house_deposit_eligible"]),
                     float(s["balance_gbp"]),
                 )
@@ -608,10 +650,23 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
             ],
         )
     else:
+        snap_cols = {
+            row[0]
+            for row in con.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_catalog = 'warehouse'
+                  AND table_schema = 'silver'
+                  AND table_name = 'stg_account_snapshots'
+                """
+            ).fetchall()
+        }
+        asset_class_expr = "coalesce(asset_class, 'asset')" if "asset_class" in snap_cols else "'asset'"
         con.execute(
-            """
+            f"""
             INSERT INTO oltp_snapshots
-            SELECT snapshot_date, account_name, account_type, is_house_deposit_eligible, balance_gbp
+            SELECT snapshot_date, account_name, account_type, {asset_class_expr}, is_house_deposit_eligible, balance_gbp
             FROM warehouse.silver.stg_account_snapshots
             """
         )
@@ -783,7 +838,8 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
             END AS uk_tax_year,
             account_name,
             account_type,
-            is_house_deposit_eligible,
+            coalesce(asset_class, 'asset') AS asset_class,
+            (is_house_deposit_eligible AND coalesce(asset_class, 'asset') = 'asset') AS is_house_deposit_eligible,
             balance_gbp
         FROM oltp_snapshots
         """
@@ -799,9 +855,11 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
                 uk_tax_year,
                 round(sum(CASE WHEN account_name = 'tembo_lisa' THEN balance_gbp ELSE 0 END), 2) AS tembo_lisa_balance_gbp,
                 round(sum(CASE WHEN account_name = 't212_cash_isa' THEN balance_gbp ELSE 0 END), 2) AS t212_cash_isa_balance_gbp,
+                round(sum(CASE WHEN account_name NOT IN ('tembo_lisa', 't212_cash_isa') THEN balance_gbp ELSE 0 END), 2) AS other_deposit_eligible_gbp,
                 round(sum(balance_gbp), 2) AS house_deposit_balance_gbp
             FROM v_live_snapshots
             WHERE is_house_deposit_eligible = true
+              AND asset_class = 'asset'
             GROUP BY snapshot_date, month_start, uk_tax_year
         ),
         isa_tx AS (
@@ -835,6 +893,7 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
             e.uk_tax_year,
             e.tembo_lisa_balance_gbp,
             e.t212_cash_isa_balance_gbp,
+            e.other_deposit_eligible_gbp,
             e.house_deposit_balance_gbp,
             a.lisa_contributed_tax_year_gbp,
             round(greatest(0.00, 4000.00 - a.lisa_contributed_tax_year_gbp), 2) AS lisa_allowance_remaining_gbp,
@@ -854,16 +913,24 @@ def _open_hybrid_session(mode: str) -> duckdb.DuckDBPyConnection:
                 snapshot_date,
                 month_start,
                 uk_tax_year,
-                round(sum(CASE WHEN is_house_deposit_eligible THEN balance_gbp ELSE 0 END), 2) AS house_deposit_fund_gbp,
-                round(sum(CASE WHEN NOT is_house_deposit_eligible THEN balance_gbp ELSE 0 END), 2) AS long_term_investments_gbp,
-                round(sum(balance_gbp), 2) AS total_net_worth_gbp
+                round(sum(CASE WHEN asset_class = 'asset' AND is_house_deposit_eligible THEN balance_gbp ELSE 0 END), 2) AS house_deposit_fund_gbp,
+                round(sum(CASE WHEN asset_class = 'asset' AND NOT is_house_deposit_eligible THEN balance_gbp ELSE 0 END), 2) AS long_term_investments_gbp,
+                round(sum(CASE WHEN asset_class = 'asset' THEN balance_gbp ELSE 0 END), 2) AS total_assets_gbp,
+                round(sum(CASE WHEN asset_class = 'liability' THEN abs(balance_gbp) ELSE 0 END), 2) AS total_liabilities_gbp
             FROM v_live_snapshots
             GROUP BY snapshot_date, month_start, uk_tax_year
         )
         SELECT
-            *,
-            round(100.0 * house_deposit_fund_gbp / nullif(total_net_worth_gbp, 0), 2) AS house_deposit_share_pct,
-            round(100.0 * long_term_investments_gbp / nullif(total_net_worth_gbp, 0), 2) AS long_term_investments_share_pct
+            snapshot_date,
+            month_start,
+            uk_tax_year,
+            house_deposit_fund_gbp,
+            long_term_investments_gbp,
+            total_assets_gbp,
+            total_liabilities_gbp,
+            round(total_assets_gbp - total_liabilities_gbp, 2) AS total_net_worth_gbp,
+            round(100.0 * house_deposit_fund_gbp / nullif(total_assets_gbp, 0), 2) AS house_deposit_share_pct,
+            round(100.0 * long_term_investments_gbp / nullif(total_assets_gbp, 0), 2) AS long_term_investments_share_pct
         FROM by_bucket
         ORDER BY snapshot_date
         """
@@ -901,7 +968,7 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
         snapshots_raw = _rows_as_dicts(
             con.sql(
                 """
-                SELECT snapshot_date, account_name, account_type, is_house_deposit_eligible, balance_gbp
+                SELECT snapshot_date, account_name, account_type, asset_class, is_house_deposit_eligible, balance_gbp
                 FROM v_live_snapshots
                 ORDER BY snapshot_date DESC, account_name
                 """
@@ -1121,11 +1188,40 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
         "values": [r["ytd_gbp"] for r in budget_rows if r["ytd_gbp"] > 0],
     }
 
-    latest_date = latest_deposit.get("snapshot_date")
-    latest_balances = {"tembo_lisa": 0.0, "t212_cash_isa": 0.0, "t212_stocks_isa": 0.0}
+    all_accounts = oltp.list_accounts(mode, include_archived=True)
+    active_accounts = [a for a in all_accounts if a["is_active"]]
+    archived_accounts = [a for a in all_accounts if not a["is_active"]]
+    account_display_map = {a["account_name"]: a["display_name"] for a in all_accounts}
+
+    # Latest recorded balance per account (for pre-filling snapshot inputs)
+    latest_balances: dict[str, float] = {a["account_name"]: 0.0 for a in all_accounts}
+    seen_latest: set[str] = set()
     for s in snapshots_raw:
-        if s["snapshot_date"] == latest_date and s["account_name"] in latest_balances:
-            latest_balances[s["account_name"]] = float(s["balance_gbp"])
+        acct = s["account_name"]
+        if acct not in seen_latest:
+            latest_balances[acct] = float(s["balance_gbp"])
+            seen_latest.add(acct)
+
+    for s in snapshots_raw:
+        s["display_name"] = account_display_map.get(s["account_name"], s["account_name"])
+
+    account_groups = {
+        "deposit_assets": [
+            {**a, "latest_balance_gbp": latest_balances.get(a["account_name"], 0.0)}
+            for a in active_accounts
+            if a["asset_class"] == "asset" and a["is_house_deposit_eligible"]
+        ],
+        "long_term_assets": [
+            {**a, "latest_balance_gbp": latest_balances.get(a["account_name"], 0.0)}
+            for a in active_accounts
+            if a["asset_class"] == "asset" and not a["is_house_deposit_eligible"]
+        ],
+        "liabilities": [
+            {**a, "latest_balance_gbp": latest_balances.get(a["account_name"], 0.0)}
+            for a in active_accounts
+            if a["asset_class"] == "liability"
+        ],
+    }
 
     transfer_summary: dict[str, dict[str, float]] = {}
     for t in transfer_rows:
@@ -1145,6 +1241,10 @@ def get_dashboard_data(mode: str, selected_month: str | None = None) -> dict[str
         "latest_deposit": latest_deposit,
         "latest_net_worth": latest_net_worth,
         "latest_balances": latest_balances,
+        "accounts": active_accounts,
+        "archived_accounts": archived_accounts,
+        "account_groups": account_groups,
+        "account_types": oltp.ACCOUNT_TYPES,
         "current_deposit_gbp": current_deposit,
         "current_net_worth_gbp": current_net_worth,
         "default_monthly_savings": default_monthly_savings,

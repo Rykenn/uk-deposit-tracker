@@ -589,22 +589,80 @@ def delete_rule_route(
 # ---------------------------------------------------------------------------
 
 
-@app.post("/actions/snapshots", response_class=HTMLResponse)
-def log_snapshot_route(
+@app.post("/accounts/add", response_class=HTMLResponse)
+def add_account_route(
     request: Request,
-    snapshot_date: str = Form(...),
-    tembo_lisa: float = Form(...),
-    t212_cash_isa: float = Form(...),
-    t212_stocks_isa: float = Form(...),
+    display_name: str = Form(...),
+    account_type: str = Form("Savings"),
+    asset_class: str = Form("asset"),
+    is_house_deposit_eligible: str | None = Form(None),
     data_mode: str | None = Cookie(default=None),
 ):
     mode = _resolve_mode(data_mode)
-    res = services.upsert_account_snapshot(
+    res = services.add_account(
+        mode=mode,
+        display_name=display_name,
+        account_type=account_type,
+        asset_class=asset_class,
+        is_house_deposit_eligible=is_house_deposit_eligible is not None,
+    )
+    ctx = services.get_dashboard_data(mode)
+    ctx["request"] = request
+    ctx["status"] = res
+    return templates.TemplateResponse(request=request, name="partials/snapshots_table.html", context=ctx)
+
+
+@app.post("/accounts/{account_name}/archive", response_class=HTMLResponse)
+def archive_account_route(
+    request: Request,
+    account_name: str,
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.set_account_active(mode=mode, account_name=account_name, is_active=False)
+    ctx = services.get_dashboard_data(mode)
+    ctx["request"] = request
+    ctx["status"] = res
+    return templates.TemplateResponse(request=request, name="partials/snapshots_table.html", context=ctx)
+
+
+@app.post("/accounts/{account_name}/restore", response_class=HTMLResponse)
+def restore_account_route(
+    request: Request,
+    account_name: str,
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    res = services.set_account_active(mode=mode, account_name=account_name, is_active=True)
+    ctx = services.get_dashboard_data(mode)
+    ctx["request"] = request
+    ctx["status"] = res
+    return templates.TemplateResponse(request=request, name="partials/snapshots_table.html", context=ctx)
+
+
+@app.post("/actions/snapshots", response_class=HTMLResponse)
+async def log_snapshot_route(
+    request: Request,
+    data_mode: str | None = Cookie(default=None),
+):
+    mode = _resolve_mode(data_mode)
+    form = await request.form()
+    snapshot_date = str(form.get("snapshot_date") or date.today().isoformat()).strip()
+    balances: dict[str, float] = {}
+    for acct in services.list_accounts(mode, include_archived=False):
+        slug = acct["account_name"]
+        raw = form.get(f"balance_{slug}")
+        if raw is None:
+            raw = form.get(slug)
+        if raw is not None and str(raw).strip() != "":
+            try:
+                balances[slug] = max(0.0, float(raw))
+            except ValueError:
+                pass
+    res = services.upsert_dynamic_snapshots(
         mode=mode,
         snapshot_date=snapshot_date,
-        tembo_lisa=tembo_lisa,
-        t212_cash_isa=t212_cash_isa,
-        t212_stocks_isa=t212_stocks_isa,
+        balances_by_account=balances,
     )
     ctx = services.get_dashboard_data(mode)
     ctx["request"] = request

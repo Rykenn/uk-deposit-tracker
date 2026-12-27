@@ -91,6 +91,12 @@ models:
       - name: long_term_investments_gbp
         tests:
           - not_null
+      - name: total_assets_gbp
+        tests:
+          - not_null
+      - name: total_liabilities_gbp
+        tests:
+          - not_null
       - name: total_net_worth_gbp
         tests:
           - not_null

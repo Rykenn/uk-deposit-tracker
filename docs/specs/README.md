@@ -14,7 +14,10 @@ Each spec is scoped to be implemented on its own feature branch, verified by Git
 | 02 | [Transactions Ledger & Per-Transaction Overrides](02-transactions-ledger-and-overrides.md) | `feat/transactions-ledger` | OLTP + Serving + PyHAT | Implemented |
 | 03 | [Rollover Budgets & Monthly Pacing](03-rollover-budgets-and-monthly-pacing.md) | `feat/rollover-budgets` | OLTP + Serving + PyHAT | Implemented |
 | 04 | [Recurring Bills & Spending Alerts](04-recurring-bills-and-spending-alerts.md) | `feat/recurring-bills-alerts` | OLAP (dbt Gold) + PyHAT | Implemented |
-| 05 | [Flexible Accounts & Full Net Worth Registry](05-flexible-accounts-and-net-worth.md) | `feat/flexible-accounts` | OLTP + OLAP (dbt) + PyHAT | Planned |
+| 05 | [Flexible Accounts & Full Net Worth Registry](05-flexible-accounts-and-net-worth.md) | `feat/flexible-accounts` | OLTP + OLAP (dbt) + PyHAT | Implemented |
+
+### Future Options (Backlog)
+- **Live Balance Sync (`Starling Spaces` + `Trading 212 S&S ISA Personal API`)**: Auto-populate Starling current account/Savings Space balances using the existing Starling token and Trading 212 S&S ISA balance via `GET /api/v0/equity/account/summary` (HTTP Basic Auth).
 
 ---
 
